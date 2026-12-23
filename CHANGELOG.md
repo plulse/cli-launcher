@@ -1,3 +1,6 @@
+## 1.5.0 (build 9), 2026-12-23
+The three middle buttons under the prompt can each run any command or app. Icons in the app drawer keep the list. Swiping up brings up the keyboard. Removed the larger front screen widget, which Samsung showed at the same size.
+
 ## 1.4.0 (build 8), 2026-12-23
 Front screen: tap the clock on the widget for a full page, plus a larger widget to try and up to 8 favourites. Widgets in the sidebar can be resized and sit side by side. The second button under the prompt can run any command. The picture stays still behind a moving sidebar.
 
