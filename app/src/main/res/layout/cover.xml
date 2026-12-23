@@ -1,0 +1,23 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/bg" android:orientation="vertical" android:paddingStart="20dp" android:paddingTop="20dp" android:paddingEnd="20dp">
+    <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:textColor="@color/fg" android:textSize="52sp" android:textStyle="bold" />
+    <TextClock style="@style/CoverText" android:format12Hour="EEE d MMM" android:format24Hour="EEE d MMM" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+        <TextView android:id="@+id/battery" style="@style/CoverText" android:textColor="@color/dim" />
+        <Chronometer android:id="@+id/timer" style="@style/CoverText" android:layout_marginStart="12dp" android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:visibility="gone">
+        <TextView android:id="@+id/name1" style="@style/CoverText" android:layout_width="0dp" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/count1" style="@style/CoverText" android:textColor="@color/dim" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:visibility="gone">
+        <TextView android:id="@+id/name2" style="@style/CoverText" android:layout_width="0dp" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/count2" style="@style/CoverText" android:textColor="@color/dim" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/row3" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:visibility="gone">
+        <TextView android:id="@+id/name3" style="@style/CoverText" android:layout_width="0dp" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/count3" style="@style/CoverText" android:textColor="@color/dim" />
+    </LinearLayout>
+    <TextView android:id="@+id/empty" style="@style/CoverText" android:textColor="@color/dim" android:text="no notifications" />
+</LinearLayout>

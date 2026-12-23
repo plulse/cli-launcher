@@ -1,0 +1,147 @@
+package local.clilauncher
+
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+/** Plain logic with no Android in it, so it can be tested quickly. */
+object Calc {
+    private val allowed = Regex("[\\d\\s.+*/()-]*\\d[\\d\\s.+*/()-]*")
+    fun looksLikeSum(q: String) = allowed.matches(q)
+
+    /** The answer as text, or null if the sum is not complete. */
+    fun eval(q: String): String? = try {
+        val t = Regex("\\d+\\.?\\d*|\\.\\d+|[-+*/()]").findAll(q).map { it.value }.toList()
+        require(t.joinToString("") == q.replace(Regex("\\s"), ""))
+        var i = 0
+        lateinit var sum: () -> Double
+        fun atom(): Double = when (val x = t[i++]) {
+            "(" -> sum().also { require(t[i++] == ")") }
+            "-" -> -atom()
+            else -> x.toDouble()
+        }
+        fun product(): Double {
+            var v = atom()
+            while (i < t.size && (t[i] == "*" || t[i] == "/")) v = if (t[i++] == "*") v * atom() else v / atom()
+            return v
+        }
+        sum = {
+            var v = product()
+            while (i < t.size && (t[i] == "+" || t[i] == "-")) v = if (t[i++] == "+") v + product() else v - product()
+            v
+        }
+        val v = sum()
+        require(i == t.size && v.isFinite())
+        BigDecimal(v).setScale(6, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
+    } catch (e: RuntimeException) { null }
+}
+
+object Search {
+    const val NONE = 99
+
+    /** Lower is better. Names beat purpose words, so "ca" lists Camera before a "call" match. */
+    fun rank(label: String, words: Collection<String>, query: String, aliases: Collection<String> = emptyList()): Int {
+        val q = query.trim().lowercase()
+        val n = label.lowercase()
+        return when {
+            q.isEmpty() -> NONE
+            n == q -> 0
+            q in aliases -> 1
+            n.startsWith(q) -> 2
+            n.split(' ', '-').any { it.startsWith(q) } -> 3
+            n.contains(q) -> 4
+            q in words -> 5
+            q.length > 2 && words.any { it.startsWith(q) } -> 6
+            else -> NONE
+        }
+    }
+
+    /** Part of a package name to the words that should find that app. */
+    private val purpose = listOf(
+        "outlook" to "email mail calendar", "android.gm" to "email mail", "email" to "mail", "microsoft.teams" to "chat meeting work call",
+        "spotify" to "music songs podcast", "youtube.music" to "music songs", "app.music" to "music songs", "android.youtube" to "video watch",
+        "netflix" to "video tv movies watch", "chrome" to "internet browser web", "sbrowser" to "internet browser web", "firefox" to "internet browser web",
+        "apps.maps" to "directions navigation gps travel", "waze" to "directions navigation gps maps", "weather" to "rain forecast temperature",
+        "calculator" to "maths sum add", "calendar" to "date appointment meeting", "dialer" to "phone call dial", "contacts" to "people address phone",
+        "messaging" to "text sms chat", "whatsapp" to "chat text message call", "facebook.orca" to "chat text message", "facebook.katana" to "social",
+        "instagram" to "social photos", "camera" to "photo video picture", "gallery" to "photos pictures images", "apps.photos" to "gallery pictures images",
+        "myfiles" to "folder documents downloads", "clock" to "alarm timer stopwatch", "android.settings" to "options wifi bluetooth sound display",
+        "voicenote" to "voice audio recorder memo", "samsung.android.app.notes" to "notes memo write", "wallet" to "pay card money", "spay" to "pay card money wallet",
+        "vending" to "apps install store play", "samsungapps" to "apps install store", "health" to "steps fitness exercise", "reader" to "pdf documents",
+        "docs" to "documents write", "excel" to "spreadsheet", "word" to "documents write", "onedrive" to "cloud files storage", "translate" to "language",
+        "authenticator" to "login code security 2fa", "bank" to "money", "commbank" to "bank money", "paypal" to "pay money", "ebay" to "shopping buy",
+        "amazon.mshop" to "shopping buy", "uber" to "taxi ride food", "smartthings" to "home lights devices", "tdv" to "drawing cad viewer pdf document model",
+    ).map { (k, v) -> k to v.split(' ') }
+
+    fun words(pkg: String) = purpose.filter { pkg.lowercase().contains(it.first) }.flatMap { it.second }
+}
+
+sealed interface Cmd {
+    data object Help : Cmd
+    data object Apps : Cmd
+    data object Icons : Cmd
+    data object Unhide : Cmd
+    data object Torch : Cmd
+    data object Clear : Cmd
+    data object Notes : Cmd
+    data object Setup : Cmd
+    data object Version : Cmd
+    data object TimerOff : Cmd
+    data class Timer(val minutes: Double) : Cmd
+    data class Note(val text: String) : Cmd
+    data class NoteDelete(val number: Int) : Cmd
+    data class Call(val who: String) : Cmd
+    data class Web(val query: String) : Cmd
+    data class Alias(val word: String, val app: String) : Cmd
+    data class Unalias(val word: String) : Cmd
+    data class Move(val app: String, val folder: String) : Cmd
+    data class Hide(val app: String) : Cmd
+    data class Sum(val answer: String?) : Cmd
+    data class Usage(val text: String) : Cmd
+    /** Not a command, so treat it as an app name. */
+    data class Open(val query: String) : Cmd
+
+    companion object {
+        fun parse(raw: String): Cmd {
+            val q = raw.trim()
+            val word = q.substringBefore(' ').lowercase()
+            val rest = q.substringAfter(' ', "").trim()
+            if (rest.isEmpty()) when (word) {
+                "help", "?" -> return Help
+                "apps" -> return Apps
+                "icons" -> return Icons
+                "unhide" -> return Unhide
+                "torch" -> return Torch
+                "clear" -> return Clear
+                "notes" -> return Notes
+                "setup" -> return Setup
+                "version" -> return Version
+                "timer" -> return Usage("timer <minutes>, or timer off")
+                "alias" -> return Usage("alias <word> = <app>")
+                "move" -> return Usage("move <app> <folder>")
+            } else when (word) {
+                "timer" -> {
+                    if (rest.lowercase() == "off") return TimerOff
+                    val m = rest.toDoubleOrNull()
+                    return if (m != null && m > 0 && m <= 1440) Timer(m) else Usage("timer <minutes>, up to 1440, or timer off")
+                }
+                "note" -> {
+                    if (!rest.startsWith("del ")) return Note(rest)
+                    return rest.substring(4).trim().toIntOrNull()?.let { NoteDelete(it) } ?: Note(rest)
+                }
+                "call" -> return Call(rest)
+                "web" -> return Web(rest)
+                "hide" -> return Hide(rest)
+                "unalias" -> return Unalias(rest.lowercase())
+                "alias" -> {
+                    val p = rest.split("=", limit = 2).map { it.trim() }
+                    return if (p.size == 2 && p.all { it.isNotEmpty() } && ' ' !in p[0]) Alias(p[0].lowercase(), p[1]) else Usage("alias <word> = <app>")
+                }
+                "move" -> {
+                    val cut = rest.lastIndexOf(' ')
+                    return if (cut > 0) Move(rest.take(cut).trim(), rest.substring(cut + 1).trim('/').lowercase()) else Usage("move <app> <folder>")
+                }
+            }
+            return if (Calc.looksLikeSum(q)) Sum(Calc.eval(q)) else Open(q)
+        }
+    }
+}

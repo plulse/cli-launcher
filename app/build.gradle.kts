@@ -1,0 +1,55 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// VERSION holds the name (1.0.0). BUILD holds the number Android compares: it only ever goes up,
+// even when an old version is rebuilt, because Android refuses to install a lower one.
+val name = rootProject.file("VERSION").readText().trim()
+val code = (findProperty("buildNumber") as String?)?.toInt() ?: rootProject.file("BUILD").readText().trim().toInt()
+val signing = Properties().apply {
+    val f = rootProject.file("signing.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+android {
+    namespace = "local.clilauncher"
+    compileSdk = 36
+    buildToolsVersion = "36.0.0"
+    defaultConfig {
+        applicationId = "local.clilauncher"
+        minSdk = 33
+        targetSdk = 36
+        versionCode = code
+        versionName = name
+    }
+    buildFeatures { buildConfig = true }
+    signingConfigs {
+        if (signing.isNotEmpty()) create("release") {
+            storeFile = rootProject.file(signing.getProperty("file"))
+            storePassword = signing.getProperty("password")
+            keyAlias = signing.getProperty("alias")
+            keyPassword = signing.getProperty("password")
+        }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    testOptions { unitTests.isIncludeAndroidResources = true }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+}
