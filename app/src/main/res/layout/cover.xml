@@ -1,23 +1,36 @@
+<!-- The space at the bottom keeps everything clear of the front cameras. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@color/bg" android:orientation="vertical" android:paddingStart="20dp" android:paddingTop="20dp" android:paddingEnd="20dp">
-    <TextClock android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="monospace" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:textColor="@color/fg" android:textSize="52sp" android:textStyle="bold" />
-    <TextClock style="@style/CoverText" android:format12Hour="EEE d MMM" android:format24Hour="EEE d MMM" />
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
-        <TextView android:id="@+id/battery" style="@style/CoverText" android:textColor="@color/dim" />
-        <Chronometer android:id="@+id/timer" style="@style/CoverText" android:layout_marginStart="12dp" android:visibility="gone" />
+    android:background="@color/bg" android:orientation="vertical" android:paddingStart="20dp" android:paddingTop="16dp" android:paddingEnd="20dp" android:paddingBottom="64dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+        <TextClock android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="monospace" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/fg" android:textSize="48sp" android:textStyle="bold" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="end" android:orientation="vertical">
+            <TextClock style="@style/CoverText" android:format12Hour="EEE d MMM" android:format24Hour="EEE d MMM" />
+            <TextView android:id="@+id/battery" style="@style/CoverText" android:textColor="@color/dim" />
+            <Chronometer android:id="@+id/timer" style="@style/CoverText" android:visibility="gone" />
+        </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:visibility="gone">
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginTop="6dp" android:background="@color/dark" />
+    <LinearLayout android:id="@+id/row1" android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical" android:visibility="gone">
         <TextView android:id="@+id/name1" style="@style/CoverText" android:layout_width="0dp" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/count1" style="@style/CoverText" android:textColor="@color/dim" />
     </LinearLayout>
-    <LinearLayout android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:visibility="gone">
+    <LinearLayout android:id="@+id/row2" android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical" android:visibility="gone">
         <TextView android:id="@+id/name2" style="@style/CoverText" android:layout_width="0dp" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/count2" style="@style/CoverText" android:textColor="@color/dim" />
     </LinearLayout>
-    <LinearLayout android:id="@+id/row3" android:layout_width="match_parent" android:layout_height="44dp" android:gravity="center_vertical" android:visibility="gone">
+    <LinearLayout android:id="@+id/row3" android:layout_width="match_parent" android:layout_height="36dp" android:gravity="center_vertical" android:visibility="gone">
         <TextView android:id="@+id/name3" style="@style/CoverText" android:layout_width="0dp" android:layout_weight="1" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/count3" style="@style/CoverText" android:textColor="@color/dim" />
     </LinearLayout>
-    <TextView android:id="@+id/empty" style="@style/CoverText" android:textColor="@color/dim" android:text="no notifications" />
+    <TextView android:id="@+id/empty" style="@style/CoverText" android:paddingTop="8dp" android:paddingBottom="8dp" android:textColor="@color/dim" android:text="no notifications" />
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/dark" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="42dp">
+        <TextView android:id="@+id/fav1" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/fav2" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="42dp">
+        <TextView android:id="@+id/fav3" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/fav4" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
 </LinearLayout>

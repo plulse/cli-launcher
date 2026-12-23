@@ -30,6 +30,10 @@ class LogicTest {
         assertEquals(Cmd.Open("outlook new"), Cmd.parse("outlook new"))
         assertEquals(Cmd.Sum("800"), Cmd.parse("2400/3"))
         assertEquals(Cmd.Sum(null), Cmd.parse("2+"))
+        assertEquals(Cmd.Background("colour"), Cmd.parse("background color"))
+        assertEquals(Cmd.Favourite("my files", false), Cmd.parse("unfav my files"))
+        assertEquals(Cmd.Media("next"), Cmd.parse("next"))
+        assertEquals(Cmd.Open("play store"), Cmd.parse("play store"))
     }
 
     @Test fun search() {

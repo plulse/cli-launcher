@@ -28,6 +28,8 @@ class Store(c: Context) {
     /** 0 names, 1 colour icons, 2 green icons */
     var icons get() = p.getInt("icons", 0); set(v) = p.edit().putInt("icons", v).apply()
     var byFolder get() = p.getBoolean("byFolder", false); set(v) = p.edit().putBoolean("byFolder", v).apply()
+    var background get() = p.getInt("background", 0); set(v) = p.edit().putInt("background", v).apply()
+    var brightness get() = p.getInt("brightness", 50); set(v) = p.edit().putInt("brightness", v.coerceIn(10, 100)).apply()
     /** When the timer ends, in wall clock milliseconds. 0 is off. */
     var timerEnd get() = p.getLong("timerEnd", 0); set(v) = p.edit().putLong("timerEnd", v).apply()
 }

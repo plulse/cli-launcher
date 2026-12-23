@@ -15,6 +15,9 @@ import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.LayerDrawable
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Bundle
@@ -23,6 +26,7 @@ import android.os.Looper
 import android.os.UserHandle
 import android.provider.AlarmClock
 import android.provider.ContactsContract
+import android.provider.MediaStore
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
@@ -32,14 +36,21 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
+import androidx.core.util.Consumer
+import androidx.window.java.layout.WindowInfoTrackerCallbackAdapter
+import androidx.window.layout.FoldingFeature
+import androidx.window.layout.WindowInfoTracker
+import androidx.window.layout.WindowLayoutInfo
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,6 +79,28 @@ class MainActivity : Activity() {
     private var torch = false
     private var callAfterPermission: String? = null
     private var swipeFrom = -1f
+    private lateinit var picture: ImageView
+    private lateinit var lower: LinearLayout
+    private val panels = ArrayList<Panel>()
+    private lateinit var desk: LinearLayout
+    private lateinit var deskTop: LinearLayout
+    private lateinit var deskClock: TextView
+    private lateinit var deskDate: TextView
+    private lateinit var deskTimer: TextView
+    private lateinit var deskTitle: TextView
+    private lateinit var deskPlay: TextView
+    private lateinit var deskNotes: LinearLayout
+    private lateinit var music: Music
+    private var fold: Rect? = null
+    private var deskByHand = false
+    private var charging = false
+    private var showing: String? = null
+    val deskOpen get() = fold != null || deskByHand
+    private val foldWatch by lazy { WindowInfoTrackerCallbackAdapter(WindowInfoTracker.getOrCreate(this)) }
+    private val foldChanged = Consumer<WindowLayoutInfo> { w ->
+        val f = w.displayFeatures.filterIsInstance<FoldingFeature>().firstOrNull()
+        folded(f?.takeIf { it.state == FoldingFeature.State.HALF_OPENED && it.orientation == FoldingFeature.Orientation.HORIZONTAL }?.bounds)
+    }
     val drawerOpen get() = drawer.visibility == View.VISIBLE
 
     private val tick = object : Runnable {
@@ -78,6 +111,9 @@ class MainActivity : Activity() {
             val end = store.timerEnd
             timer.text = Timer.text(end, now)
             timer.setTextColor(if (end in 1..now) WARN else FG)
+            deskClock.text = clock.text; deskDate.text = date.text
+            deskTimer.text = "timer ${timer.text}"; deskTimer.setTextColor(if (end in 1..now) WARN else FG)
+            stayOn()
             // Once a second only while a timer runs, otherwise once a minute, to save battery.
             main.postDelayed(this, if (end > now) 1000 - now % 1000 else 60_000 - now % 60_000)
         }
@@ -96,13 +132,18 @@ class MainActivity : Activity() {
         super.onCreate(b)
         store = Store(this)
         apps = Apps(this, store)
+        music = Music(this) { showMusic() }
         setContentView(build())
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         apps.watch(changes)
+        showBackground()
         Timer.schedule(this)
         say { it.addView(text("Loading apps...", DIM)) }
         reload(first = true)
     }
+
+    override fun onStart() { super.onStart(); foldWatch.addWindowLayoutInfoListener(this, mainExecutor, foldChanged); music.start() }
+    override fun onStop() { super.onStop(); foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop() }
 
     override fun onDestroy() { apps.unwatch(changes); super.onDestroy() }
 
@@ -149,7 +190,7 @@ class MainActivity : Activity() {
         notes = column(); favourites = column(); out = column(); hits = column()
 
         fun panel(title: String, vararg v: View) = Panel(this, title).apply {
-            v.forEach { addView(it) }
+            panels += this; v.forEach { addView(it) }
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) }
         }
         val top = LinearLayout(this).apply {
@@ -165,10 +206,10 @@ class MainActivity : Activity() {
         }
         home = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            addView(column().apply { addView(panel("clock", top)); addView(pair); if (BuildConfig.NOTES) addView(panel("notifications", notes)); addView(panel("favourites", favourites)) })
+            addView(column().apply { setPadding(dp(6), 0, dp(6), 0); addView(panel("clock", top)); addView(pair); if (BuildConfig.NOTES) addView(panel("notifications", notes)); addView(panel("favourites", favourites)) })
         }
-        drawer = Drawer(this, apps, store).apply { visibility = View.GONE }
-        val screens = FrameLayout(this).apply { addView(home, FrameLayout.LayoutParams(MATCH, MATCH)); addView(drawer, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        drawer = Drawer(this, apps, store).apply { visibility = View.GONE; setPadding(dp(6), 0, dp(6), 0) }
+        val screens = FrameLayout(this).apply { addView(home, FrameLayout.LayoutParams(MATCH, MATCH)); addView(buildDesk(), FrameLayout.LayoutParams(MATCH, MATCH)); addView(drawer, FrameLayout.LayoutParams(MATCH, MATCH)) }
 
         outScroll = object : ScrollView(this) {
             override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(dp(330), View.MeasureSpec.AT_MOST))
@@ -186,21 +227,183 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence, a: Int, b: Int, c: Int) {}
             })
         }
-        appsButton = button("apps") { prompt.setText(""); showDrawer(!drawerOpen) }.apply { background = outline() }
+        appsButton = key("apps") { prompt.setText(""); showDrawer(!drawerOpen) }
+        val keys = LinearLayout(this).apply {
+            listOf(appsButton, key("notes") { toggle("notes") { showSaved() } }, key("timer") { toggle("timer") { timers() } }, key("torch") { torch() }, key("options") { toggle("options") { options() } })
+                .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), if (k.text.length > 5) 1.3f else 1f).apply { if (i > 0) marginStart = dp(6) }) }
+        }
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text("> ")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(appsButton, LinearLayout.LayoutParams(WRAP, dp(44)).apply { topMargin = dp(6); bottomMargin = dp(2) })
+            addView(text("> ")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
         }
-        return column().apply {
-            setBackgroundColor(android.graphics.Color.BLACK)
+        lower = column().apply { setPadding(dp(6), 0, dp(6), dp(6)); addView(line()); addView(outScroll); addView(hits); addView(line()); addView(line); addView(keys) }
+        val all = column().apply {
             isFocusableInTouchMode = true // stops the prompt taking focus, and the keyboard opening, on its own
-            addView(screens, LinearLayout.LayoutParams(MATCH, 0, 1f)); addView(line()); addView(outScroll); addView(hits); addView(line()); addView(line)
+            addView(screens, LinearLayout.LayoutParams(MATCH, 0, 1f)); addView(lower)
             setOnApplyWindowInsetsListener { v, i ->
                 val s = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                v.setPadding(s.left + dp(14), s.top + dp(8), s.right + dp(14), s.bottom + dp(4))
+                v.setPadding(s.left + dp(8), s.top + dp(8), s.right + dp(8), s.bottom + dp(12))
                 WindowInsets.CONSUMED
             }
         }
+        picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        return FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(picture, FrameLayout.LayoutParams(MATCH, MATCH)); addView(all, FrameLayout.LayoutParams(MATCH, MATCH)) }
+    }
+
+    private fun key(s: String, tap: () -> Unit) = button(s, tap = tap).apply { background = LayerDrawable(arrayOf(pressable(), outline())); setPadding(0, 0, 0, 0); textSize = 14f; maxLines = 1 }
+
+    // ---- desk mode: the phone half folded and standing up
+
+    private fun buildDesk(): View {
+        deskClock = text("", FG, 96f).apply { typeface = hackBold; includeFontPadding = false; maxLines = 1; setAutoSizeTextTypeUniformWithConfiguration(40, 96, 2, android.util.TypedValue.COMPLEX_UNIT_SP) }
+        deskDate = text("", FG, 18f); deskTimer = text("", FG, 18f)
+        deskTitle = text("", DIM, 16f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        deskNotes = column()
+        deskTop = column().apply {
+            gravity = Gravity.CENTER
+            for (v in listOf(deskClock, deskDate, deskTimer, deskTitle)) { v.gravity = Gravity.CENTER; addView(v, LinearLayout.LayoutParams(MATCH, if (v === deskClock) dp(110) else WRAP)) }
+        }
+        fun keys(vararg k: TextView) = LinearLayout(this).apply { k.forEachIndexed { i, b -> addView(b, LinearLayout.LayoutParams(0, dp(52), 1f).apply { topMargin = dp(8); if (i > 0) marginStart = dp(6) }) } }
+        deskPlay = key("play") { music.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
+        val bottom = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(column().apply {
+                addView(keys(key("prev") { music.press(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, deskPlay, key("next") { music.press(KeyEvent.KEYCODE_MEDIA_NEXT) }))
+                addView(keys(*listOf(5, 10, 30).map { m -> key("$m min") { setTimer(m.toDouble()) } }.toTypedArray(), key("off") { run("timer off") }))
+                addView(deskNotes)
+            })
+        }
+        desk = column().apply { visibility = View.GONE; setPadding(dp(6), 0, dp(6), 0); addView(deskTop, LinearLayout.LayoutParams(MATCH, 0)); addView(bottom, LinearLayout.LayoutParams(MATCH, 0, 1f)) }
+        return desk
+    }
+
+    /** Called with where the crease is while the phone is half folded, or null when it is flat. */
+    fun folded(crease: Rect?) {
+        if (crease == null && fold != null) deskByHand = false
+        fold = crease; showDesk()
+    }
+
+    private fun showDesk() {
+        val on = deskOpen
+        desk.visibility = if (on && !drawerOpen) View.VISIBLE else View.GONE
+        home.visibility = if (on || drawerOpen) View.GONE else View.VISIBLE
+        stayOn()
+        if (on) desk.post {
+            // The top part ends at the crease, so nothing sits on the bend.
+            val at = IntArray(2).also { desk.getLocationInWindow(it) }
+            val c = fold ?: (window.decorView.height / 2).let { Rect(0, it, 0, it) }
+            deskTop.layoutParams = LinearLayout.LayoutParams(MATCH, (c.top - at[1] - dp(8)).coerceIn(0, desk.height)).apply { bottomMargin = c.height() + dp(16) }
+        }
+    }
+
+    /** A desk clock should stay lit, but only when that won't flatten the battery. */
+    private fun stayOn() {
+        if (deskOpen && (charging || store.timerEnd > System.currentTimeMillis())) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    private fun showMusic() {
+        deskTitle.text = music.title ?: if (BuildConfig.NOTES && notesAllowed()) "nothing playing" else ""
+        deskPlay.text = if (music.playing) "pause" else "play"
+    }
+
+    // ---- background
+
+    private fun showBackground() {
+        val mode = store.background
+        val on = mode != Background.BLACK && Background.exists(this)
+        panels.forEach { it.shade = on }
+        for (v in listOf(lower, drawer, desk)) v.setBackgroundColor(if (on) SHADE else Color.TRANSPARENT)
+        if (!on) { picture.setImageDrawable(null); return }
+        picture.colorFilter = Background.filter(mode, store.brightness)
+        if (picture.drawable == null) thread {
+            val b = Background.load(this)
+            main.post { if (store.background != Background.BLACK) picture.setImageBitmap(b) }
+        }
+    }
+
+    private fun setBackground(mode: Int) {
+        if (mode != Background.BLACK && !Background.exists(this)) { wanted = mode; pickImage(); return }
+        store.background = mode; showBackground()
+    }
+
+    private var wanted = Background.GREEN
+    @Suppress("DEPRECATION")
+    private fun pickImage() { try { startActivityForResult(Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), 4) } catch (e: Exception) { tell("Could not open the photo picker.", WARN) } }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(code: Int, result: Int, i: Intent?) {
+        super.onActivityResult(code, result, i)
+        if (code == 4 && result == RESULT_OK) i?.data?.let { useImage(it) }
+    }
+
+    fun useImage(from: Uri) {
+        val mode = if (store.background == Background.BLACK) wanted else store.background
+        tell("Loading picture...", DIM)
+        thread {
+            val ok = runCatching { Background.copy(this, from) }.isSuccess
+            main.post { if (isDestroyed) return@post; if (ok) { picture.setImageDrawable(null); store.background = mode; showBackground(); options() } else tell("That picture could not be read.", WARN) }
+        }
+    }
+
+    // ---- button panels
+
+    private fun toggle(name: String, show: () -> Unit) { if (showing == name) say {} else { if (drawerOpen) showDrawer(false); show(); showing = name } }
+    private fun choices(vararg c: Triple<String, Boolean, () -> Unit>) = LinearLayout(this).apply { c.forEach { (t, on, f) -> addView(button(t, on, f), LinearLayout.LayoutParams(0, WRAP, 1f)) } }
+
+    private fun options() {
+        say {
+            val mode = store.background
+            it.addView(text("background", DIM))
+            it.addView(choices(*Background.names.mapIndexed { i, n -> Triple(n, mode == i) { setBackground(i); if (store.background == i) options() } }.toTypedArray()))
+            if (mode != Background.BLACK) {
+                it.addView(choices(Triple("darker", false) { store.brightness -= 10; showBackground(); options() }, Triple("${store.brightness}%", false) {}, Triple("lighter", false) { store.brightness += 10; showBackground(); options() }))
+                it.addView(row("change picture") { pickImage() })
+            }
+            it.addView(row("app icons", listOf("off", "colour", "green")[store.icons]) { store.icons = (store.icons + 1) % 3; options() })
+            it.addView(row("favourites", "change") { favouritesHelp() })
+            it.addView(row("desk mode", if (deskByHand) "on" else "off") { deskByHand = !deskByHand; showDesk(); options() })
+            it.addView(row("setup", "permissions") { setup() })
+            it.addView(text("version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}", DIM).apply { setPadding(dp(8), dp(6), 0, 0) })
+        }
+        showing = "options"
+    }
+
+    private fun favouritesHelp() = tell("To add: long press an app in the drawer, or type fav <app>.\nTo move or remove: long press it in favourites, or type unfav <app>.")
+
+    private fun showSaved() = say { o ->
+        val n = store.notes
+        if (n.isEmpty()) o.addView(text("No notes yet.", DIM))
+        n.forEachIndexed { i, t -> o.addView(row("${i + 1}. $t", "delete") { run("note del ${i + 1}") }) }
+        o.addView(row("+ new note") { start("note ") })
+    }
+
+    private fun timers() = say { o ->
+        o.addView(choices(*listOf(1, 5, 10, 15, 30).map { m -> Triple("$m", false) { setTimer(m.toDouble()) } }.toTypedArray(), Triple("off", false) { run("timer off") }))
+        o.addView(text("minutes, or type timer 45", DIM))
+    }
+
+    /** Puts the start of a command in the prompt and opens the keyboard. */
+    private fun start(s: String) { prompt.setText(s); prompt.setSelection(s.length); prompt.requestFocus(); getSystemService(InputMethodManager::class.java).showSoftInput(prompt, 0) }
+
+    private fun arrange(x: App) = say { o ->
+        fun move(by: Int) {
+            val l = store.favourites.toMutableList(); val i = l.indexOf(x.key); val to = i + by
+            if (i >= 0 && to in l.indices) { l.add(to, l.removeAt(i)); store.favourites = l; showFavourites() }
+        }
+        o.addView(text(x.label, DIM))
+        o.addView(choices(Triple("earlier", false) { move(-1) }, Triple("later", false) { move(1) }, Triple("remove", false) { favourite(x, false) }))
+    }
+
+    private fun favourite(x: App, on: Boolean) {
+        store.favourites = if (on) (store.favourites + x.key).distinct() else store.favourites - x.key
+        showFavourites(); tell("${x.label} ${if (on) "added to" else "removed from"} favourites")
+    }
+
+    private fun setTimer(minutes: Double) {
+        Timer.set(this, System.currentTimeMillis() + (minutes * 60_000).toLong()); tickNow()
+        tell("timer set for ${"%.2f".format(Locale.ROOT, minutes).trimEnd('0').trimEnd('.')} min")
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
     }
 
     /** Swipe up from the bottom of the home panels opens the drawer. */
@@ -208,7 +411,7 @@ class MainActivity : Activity() {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val p = IntArray(2).also { home.getLocationInWindow(it) }
-                swipeFrom = if (!drawerOpen && e.y < p[1] + home.height && !home.canScrollVertically(1)) e.y else -1f
+                swipeFrom = if (!drawerOpen && !deskOpen && e.y < p[1] + home.height && !home.canScrollVertically(1)) e.y else -1f
             }
             MotionEvent.ACTION_UP -> if (swipeFrom >= 0 && swipeFrom - e.y > dp(70)) {
                 swipeFrom = -1f
@@ -221,26 +424,28 @@ class MainActivity : Activity() {
 
     fun showDrawer(on: Boolean) {
         if (on == drawerOpen) return
-        if (on) { drawer.reset(); drawer.refresh(); hits.removeAllViews() }
+        if (on) { drawer.reset(); drawer.refresh(); hits.removeAllViews(); if (showing != null) say {} }
         drawer.visibility = if (on) View.VISIBLE else View.GONE
-        home.visibility = if (on) View.GONE else View.VISIBLE
+        showDesk()
         appsButton.text = if (on) "close" else "apps"
     }
 
     private fun showBattery(i: Intent) {
         val pc = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / i.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+        charging = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0; stayOn()
         battery.text = if (i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) "$pc% charging" else "$pc%"
         bar.part = pc / 100f
     }
 
     fun showFavourites() {
+        CoverWidget.update(this)
         favourites.removeAllViews()
         val hidden = store.hidden
         val l = store.favourites.mapNotNull { apps.byKey(it) }.filter { it.key !in hidden }
         if (l.isEmpty()) favourites.addView(text("Long press an app in the drawer to add it here.", DIM))
         l.chunked(2).forEach { p ->
             favourites.addView(LinearLayout(this).apply {
-                p.forEach { x -> addView(row(x.label) { open(x) }, LinearLayout.LayoutParams(0, WRAP, 1f)) }
+                p.forEach { x -> addView(row(x.label) { open(x) }.apply { setOnLongClickListener { arrange(x); true } }, LinearLayout.LayoutParams(0, WRAP, 1f)) }
                 if (p.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
             })
         }
@@ -248,15 +453,16 @@ class MainActivity : Activity() {
 
     private fun showNotes() {
         if (!BuildConfig.NOTES) return
-        notes.removeAllViews()
+        notes.removeAllViews(); deskNotes.removeAllViews()
         if (!notesAllowed()) { notes.addView(row("tap to allow notifications") { askNotes() }); return }
         val g = NoteFeed.groups
         if (g.isEmpty()) notes.addView(text("none", DIM))
-        g.take(5).forEach { n ->
+        g.take(5).forEachIndexed { i, n ->
             val name = apps.byPackage(n.pkg, n.user)?.label ?: CoverWidget.label(this, n.pkg)
-            notes.addView(row(name + if (n.items.size > 1) " ${n.items.size}" else "", n.items[0].title.replace('\n', ' ')) {
+            fun line() = row(name + if (n.items.size > 1) " ${n.items.size}" else "", n.items[0].title.replace('\n', ' ')) {
                 if (!NoteFeed.open(this, n)) apps.byPackage(n.pkg, n.user)?.let { open(it) }
-            }.apply { setOnLongClickListener { NoteFeed.dismiss(n.items); true } })
+            }.apply { setOnLongClickListener { NoteFeed.dismiss(n.items); true } }
+            notes.addView(line()); if (i < 3) deskNotes.addView(line())
         }
         if (g.size > 5) notes.addView(text("and ${g.size - 5} more", DIM))
     }
@@ -285,7 +491,7 @@ class MainActivity : Activity() {
         run(q, inDrawer)
     }
 
-    private fun say(fill: (LinearLayout) -> Unit) { setupShowing = false; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0) }
+    private fun say(fill: (LinearLayout) -> Unit) { setupShowing = false; showing = null; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0) }
     fun tell(s: String, colour: Int = FG) = say { it.addView(text(s, colour)) }
 
     /** What the prompt last answered. */
@@ -304,12 +510,13 @@ class MainActivity : Activity() {
             Cmd.Notes -> tell(store.notes.mapIndexed { i, n -> "${i + 1}. $n" }.joinToString("\n").ifEmpty { "No notes yet. Type note <text>." })
             Cmd.Setup -> setup()
             Cmd.Version -> tell("CLI Launcher ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}, ${BuildConfig.FLAVOR}")
+            Cmd.Options -> options()
+            Cmd.Desk -> { deskByHand = !deskByHand; showDesk(); tell(if (deskByHand) "desk mode on" else "desk mode off") }
+            is Cmd.Media -> { music.press(when (c.key) { "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE; else -> KeyEvent.KEYCODE_MEDIA_PLAY }); tell("music: ${c.key}", DIM) }
+            is Cmd.Background -> if (c.mode == "image") pickImage() else { tell("background ${c.mode}"); setBackground(Background.names.indexOf(c.mode)) }
+            is Cmd.Favourite -> withApp(c.app) { favourite(it, c.on) }
             Cmd.TimerOff -> { Timer.set(this, 0); tickNow(); tell("timer off") }
-            is Cmd.Timer -> {
-                Timer.set(this, System.currentTimeMillis() + (c.minutes * 60_000).toLong()); tickNow()
-                tell("timer set for ${"%.2f".format(Locale.ROOT, c.minutes).trimEnd('0').trimEnd('.')} min")
-                if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-            }
+            is Cmd.Timer -> setTimer(c.minutes)
             is Cmd.Note -> { store.notes = store.notes + c.text; tell("saved: ${c.text}") }
             is Cmd.NoteDelete -> store.notes.let { n -> if (c.number in 1..n.size) { store.notes = n.filterIndexed { i, _ -> i != c.number - 1 }; tell("deleted: ${n[c.number - 1]}") } else tell("There is no note ${c.number}.", WARN) }
             is Cmd.Call -> call(c.who)
@@ -405,10 +612,14 @@ class MainActivity : Activity() {
             torch
             clear                notifications
             apps, icons          the drawer
+            fav <app>, unfav <app>
+            play, pause, next, prev
+            background black, green, colour or image
+            desk                 desk mode
             alias <word> = <app>, unalias <word>
             move <app> <folder>
             hide <app>, unhide
-            setup, version
+            options, setup, version
         """.trimIndent()
     }
 }

@@ -60,6 +60,7 @@ class ScreenTest {
         val outer = LauncherActivityInfo::class.java.declaredConstructors.first { it.parameterTypes.contains(inner.declaringClass) }.apply { isAccessible = true }
         val info = outer.newInstance(*outer.parameterTypes.map { t -> when { t == inner.declaringClass -> made; t == android.content.Context::class.java -> app; t == android.os.UserHandle::class.java -> me; else -> null } }.toTypedArray()) as LauncherActivityInfo
         shadow().addActivity(me, info)
+        shadowOf(app.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = pkg; applicationInfo = ai; activities = arrayOf(act) })
     }
     private fun shadow() = Shadow.extract<ShadowLauncherApps>(app.getSystemService(LauncherApps::class.java))
 
@@ -188,6 +189,62 @@ class ScreenTest {
         assertEquals(listOf("n0"), NoteListener.pick(listOf(sbn(0, true))).map { it.title })
     }
 
+    @Test fun buttonsUnderThePrompt() {
+        val t = texts(); assertTrue("$t", t.containsAll(listOf("apps", "notes", "timer", "torch", "options")))
+        type("note check welds"); tap("notes"); assertTrue("1. check welds" in texts())
+        tap("notes"); assertFalse("a second tap closes it", "1. check welds" in texts())
+        tap("timer"); shot("timers"); tap("15"); assertEquals("timer set for 15 min", a.answer)
+        tap("notes"); tap("+ new note"); assertEquals("note ", prompt.text.toString())
+        val low = a.window.decorView.height - IntArray(2).also { prompt.getLocationInWindow(it) }[1] - prompt.height
+        assertTrue("the prompt sits above the buttons", low >= 44 * a.resources.displayMetrics.density)
+    }
+
+    @Test fun favouritesCanBeChanged() {
+        assertEquals("calculator added to favourites", type("fav calculator"))
+        val k = Store(app).favourites.last()
+        target("calculator").performLongClick(); settle(); shot("arrange"); tap("earlier")
+        assertEquals(k, Store(app).favourites.let { it[it.size - 2] })
+        tap("remove"); assertFalse(k in Store(app).favourites)
+        type("fav calculator"); type("unfav calculator"); assertFalse(k in Store(app).favourites)
+    }
+
+    private fun picture(): android.net.Uri {
+        val b = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888); val c = Canvas(b)
+        c.drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 1200f, 1600f, intArrayOf(0xFF2060FF.toInt(), 0xFFFFFFFF.toInt(), 0xFFFF7020.toInt()), null, android.graphics.Shader.TileMode.CLAMP) })
+        c.drawCircle(600f, 500f, 260f, android.graphics.Paint().apply { color = 0xFFFFE040.toInt() })
+        val f = File(app.cacheDir, "pic.png"); f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return android.net.Uri.fromFile(f)
+    }
+
+    @Test fun backgrounds() {
+        fun corner(): Int { val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); return b.getPixel(3, v.height / 2) }
+        assertEquals(android.graphics.Color.BLACK, corner())
+        a.useImage(picture()); settle(); settle()
+        assertEquals(Background.GREEN, Store(app).background); shot("bg-green")
+        corner().let { assertTrue("green shades only, got ${Integer.toHexString(it)}", android.graphics.Color.red(it) == 0 && android.graphics.Color.green(it) > 40) }
+        val before = android.graphics.Color.green(corner()); tap("lighter"); assertTrue(android.graphics.Color.green(corner()) > before)
+        tap("colour"); settle(); shot("bg-colour"); assertTrue(android.graphics.Color.red(corner()) > 0)
+        type("apps"); assertFalse("options closes when the drawer opens", "change picture" in texts()); shot("bg-drawer"); type("version")
+        open(); settle(); assertTrue("remembered after a restart", corner() != android.graphics.Color.BLACK)
+        assertEquals("background black", type("background black")); assertEquals(android.graphics.Color.BLACK, corner())
+        a.useImage(android.net.Uri.fromFile(File("missing"))); settle(); assertEquals("That picture could not be read.", a.answer)
+    }
+
+    @Test fun deskModeFollowsTheFold() {
+        type("timer 10"); val h = a.window.decorView.height
+        val crease = android.graphics.Rect(0, h / 2, a.window.decorView.width, h / 2)
+        a.folded(crease); settle(); shot("desk")
+        val t = texts(); assertTrue("$t", t.containsAll(listOf("prev", "next", "play", "5 min"))); assertFalse("spotify" in t)
+        fun top(s: String) = IntArray(2).also { find(s)!!.getLocationInWindow(it) }[1]
+        assertTrue(top("prev") >= h / 2)
+        val timer = texts().first { it.startsWith("timer 1") || it.startsWith("timer 9") }; assertTrue(top(timer) + find(timer)!!.height <= h / 2)
+        tap("apps"); assertTrue(a.drawerOpen); assertFalse("prev" in texts()); tap("close"); assertTrue("prev" in texts())
+        a.folded(null); settle(); assertTrue("spotify" in texts()); assertFalse("prev" in texts())
+        type("desk"); assertTrue("prev" in texts()); type("desk"); assertFalse("prev" in texts())
+    }
+
+    @Test fun optionsPanel() { tap("options"); shot("options"); tap("app icons"); assertEquals(1, Store(app).icons) }
+
     @Test fun coverWidgetDraws() {
         type("timer 10")
         val v = CoverWidget.views(app).apply(app, FrameLayout(app))
@@ -195,7 +252,11 @@ class ScreenTest {
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
         shot("cover", v)
         assertEquals("2", v.findViewById<TextView>(R.id.count2).text.toString())
-        assertFalse("private text must stay off the front screen", texts(v).any { "Sample" in it })
+        // The widget is not on a screen here, so look at every text it holds.
+        fun held(x: View): List<String> = when (x) { is TextView -> listOf(x.text.toString()); is ViewGroup -> (0 until x.childCount).flatMap { held(x.getChildAt(it)) }; else -> emptyList() }
+        val t = held(v)
+        assertTrue("$t", t.containsAll(listOf("phone", "tdv", "outlook")))
+        assertFalse("private text must stay off the front screen: $t", t.any { "Sample" in it })
     }
 
     @Test fun smallerScreenStillFits() {

@@ -5,12 +5,13 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.BatteryManager
 import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 
-/** Test widget for the front screen. It shows app names and counts only, because it can be seen while locked. */
+/** The front screen. It shows app names and counts only, because it can be seen while locked. */
 class CoverWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = m.updateAppWidget(ids, views(c))
 
@@ -41,7 +42,22 @@ class CoverWidget : AppWidgetProvider() {
                     }
                 }
             }
+            val fav = Store(c).favourites.filter { '#' !in it }.mapNotNull { shortcut(c, it) }
+            listOf(R.id.fav1, R.id.fav2, R.id.fav3, R.id.fav4).forEachIndexed { i, v ->
+                val f = fav.getOrNull(i)
+                setViewVisibility(v, if (f == null) View.INVISIBLE else View.VISIBLE)
+                if (f != null) {
+                    setTextViewText(v, f.first)
+                    setOnClickPendingIntent(v, PendingIntent.getActivity(c, 10 + i, f.second, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                }
+            }
             setViewVisibility(R.id.empty, if (BuildConfig.NOTES && groups.isEmpty()) View.VISIBLE else View.GONE)
+        }
+
+        private fun shortcut(c: Context, key: String): Pair<String, Intent>? {
+            val n = ComponentName.unflattenFromString(key) ?: return null
+            val name = runCatching { c.packageManager.getActivityInfo(n, 0).loadLabel(c.packageManager).toString().lowercase() }.getOrNull() ?: return null
+            return name to Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(n).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         }
 
         fun label(c: Context, pkg: String) = runCatching { c.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)) }.toString().lowercase() }.getOrDefault(pkg)

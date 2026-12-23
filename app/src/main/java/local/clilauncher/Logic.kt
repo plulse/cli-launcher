@@ -86,6 +86,11 @@ sealed interface Cmd {
     data object Setup : Cmd
     data object Version : Cmd
     data object TimerOff : Cmd
+    data object Desk : Cmd
+    data object Options : Cmd
+    data class Media(val key: String) : Cmd
+    data class Background(val mode: String) : Cmd
+    data class Favourite(val app: String, val on: Boolean) : Cmd
     data class Timer(val minutes: Double) : Cmd
     data class Note(val text: String) : Cmd
     data class NoteDelete(val number: Int) : Cmd
@@ -115,6 +120,11 @@ sealed interface Cmd {
                 "notes" -> return Notes
                 "setup" -> return Setup
                 "version" -> return Version
+                "desk" -> return Desk
+                "options" -> return Options
+                "play", "pause", "next", "prev" -> return Media(word)
+                "background" -> return Options
+                "fav" -> return Usage("fav <app>, or unfav <app>")
                 "timer" -> return Usage("timer <minutes>, or timer off")
                 "alias" -> return Usage("alias <word> = <app>")
                 "move" -> return Usage("move <app> <folder>")
@@ -131,6 +141,13 @@ sealed interface Cmd {
                 "call" -> return Call(rest)
                 "web" -> return Web(rest)
                 "hide" -> return Hide(rest)
+                "fav" -> return Favourite(rest, true)
+                "unfav" -> return Favourite(rest, false)
+                "background" -> return when (val m = rest.lowercase()) {
+                    "black", "green", "colour", "image" -> Background(m)
+                    "color" -> Background("colour")
+                    else -> Usage("background black, green, colour or image")
+                }
                 "unalias" -> return Unalias(rest.lowercase())
                 "alias" -> {
                     val p = rest.split("=", limit = 2).map { it.trim() }
