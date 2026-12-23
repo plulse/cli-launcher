@@ -2,7 +2,7 @@
 
 A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7. No internet permission. It uses two libraries: Android's own `androidx.window` for the fold, and Shizuku's for the wifi, bluetooth, data and kill commands.
 
-- `app/src/main/java/local/clilauncher/`: `MainActivity` (home and prompt), `Drawer`, `Apps`, `Notes` (notifications), `Timer`, `CoverWidget` (front screen), `Store` (settings), `Logic` (sums, search, commands).
+- `app/src/main/java/local/clilauncher/`: `MainActivity` (home and prompt), `Drawer`, `Apps`, `Notes` (notifications), `Timer`, `CoverWidget` and `CoverActivity` (front screen widget and full page), `Store` (settings), `Logic` (sums, search, commands).
 - Two editions: `full`, and `basic` without notification access. Play Protect blocks `full` when it is installed from a download, so install that one with `adb install -r`.
 - `Work.kt` there holds unit conversion, plate weight and reading times. `Shell.kt` holds the Shizuku commands.
 - `Sides.kt` there holds the two side panels: notes and tasks on the left, widgets on the right. The second button under the prompt runs any command (`button <command>`).

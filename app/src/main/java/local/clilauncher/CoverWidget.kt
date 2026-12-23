@@ -13,13 +13,13 @@ import android.view.View
 import android.widget.RemoteViews
 
 /** The front screen. It shows app names and counts only, because it can be seen while locked. */
-class CoverWidget : AppWidgetProvider() {
+open class CoverWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = m.updateAppWidget(ids, views(c))
 
     companion object {
         fun update(c: Context) {
             val m = AppWidgetManager.getInstance(c) ?: return
-            val ids = m.getAppWidgetIds(ComponentName(c, CoverWidget::class.java))
+            val ids = m.getAppWidgetIds(ComponentName(c, CoverWidget::class.java)) + m.getAppWidgetIds(ComponentName(c, CoverWidgetLarge::class.java))
             if (ids.isNotEmpty()) m.updateAppWidget(ids, views(c))
         }
 
@@ -43,7 +43,8 @@ class CoverWidget : AppWidgetProvider() {
                     }
                 }
             }
-            val fav = Store(c).favourites.filter { '#' !in it }.mapNotNull { shortcut(c, it) }
+            setOnClickPendingIntent(R.id.head, open(c, 30, Intent(c, CoverActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)))
+            val fav = favourites(c)
             val slots = listOf(R.id.fav1, R.id.fav2, R.id.fav3, R.id.fav4, R.id.fav5, R.id.fav6, R.id.fav7, R.id.fav8)
             // Three notifications leave room for three rows of favourites.
             setViewVisibility(R.id.favs3, if (fav.size > 4) View.VISIBLE else View.GONE)
@@ -63,6 +64,8 @@ class CoverWidget : AppWidgetProvider() {
         /** Samsung wants the screen named: 0 is the main one, 1 the front. */
         private fun open(c: Context, code: Int, i: Intent): PendingIntent = PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT, ActivityOptions.makeBasic().setLaunchDisplayId(1).toBundle())
 
+        fun favourites(c: Context) = Store(c).run { val h = hidden; favourites.filter { '#' !in it && it !in h } }.mapNotNull { shortcut(c, it) }
+
         private fun shortcut(c: Context, key: String): Pair<String, Intent>? {
             val n = ComponentName.unflattenFromString(key) ?: return null
             val name = runCatching { c.packageManager.getActivityInfo(n, 0).loadLabel(c.packageManager).toString().lowercase() }.getOrNull() ?: return null
@@ -72,3 +75,6 @@ class CoverWidget : AppWidgetProvider() {
         fun label(c: Context, pkg: String) = runCatching { c.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)) }.toString().lowercase() }.getOrDefault(pkg)
     }
 }
+
+/** The same widget, asking Samsung for more room. Kept separate in case its size is refused. */
+class CoverWidgetLarge : CoverWidget()

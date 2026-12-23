@@ -430,6 +430,20 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         assertFalse("private text must stay off the front screen: $t", t.any { "Sample" in it })
     }
 
+    @Test fun coverPageFillsTheFrontScreen() {
+        RuntimeEnvironment.setQualifiers("w462dp-h511dp-land-320dpi")
+        val made = Robolectric.buildActivity(CoverActivity::class.java).setup(); val c = made.get(); val v = c.window.decorView; settle(); shot("cover-page", v)
+        val t = texts(v); assertTrue("$t", t.containsAll(listOf("phone", "spotify", "prev", "play", "next", "5 min", "close")))
+        assertEquals(BuildConfig.NOTES, "Sample: quote" in t)
+        fun press(s: String) { var x = find(s, v) ?: error("no $s in ${texts(v)}"); while (!x.hasOnClickListeners()) x = x.parent as View; x.performClick(); settle() }
+        press("5 min"); assertTrue(Store(app).timerEnd > 0); assertTrue("stop" in texts(v)); press("stop"); assertEquals(0L, Store(app).timerEnd)
+        press("spotify"); assertEquals("com.spotify.music", shadowOf(c).nextStartedActivity.component!!.packageName)
+        // Locked: counts only, and an app opens only after unlocking.
+        val k = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)); k.setKeyguardLocked(true); made.stop().start(); settle(); shot("cover-locked", v)
+        assertTrue("${texts(v)}", texts(v).none { "Sample" in it }); press("spotify"); assertEquals(null, shadowOf(c).nextStartedActivity)
+        press("close"); assertTrue(c.isFinishing)
+    }
+
     @Test fun smallerScreenStillFits() {
         RuntimeEnvironment.setQualifiers("w360dp-h640dp-420dpi"); open(); type("apps"); shot("small")
         val edge = a.window.decorView.width

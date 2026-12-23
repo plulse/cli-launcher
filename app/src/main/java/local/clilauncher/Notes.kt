@@ -25,9 +25,10 @@ object NoteFeed {
         watchers.toList().forEach { it() }
     }
 
-    fun open(c: Context, g: NoteGroup): Boolean {
+    fun open(c: Context, g: NoteGroup, screen: Int = 0): Boolean {
         val n = g.items[0]
         val o = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+        if (screen != 0) o.setLaunchDisplayId(screen)
         return try {
             (n.open ?: return false).send(c, 0, null, null, null, null, o.toBundle())
             dismiss(listOf(n)); true

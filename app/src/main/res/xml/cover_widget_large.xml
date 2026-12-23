@@ -1,0 +1,8 @@
+<!-- Asks for the whole of a Flip 7's front screen. Samsung may still give it less. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/cover"
+    android:minWidth="462dp"
+    android:minHeight="511dp"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:widgetCategory="keyguard" />
