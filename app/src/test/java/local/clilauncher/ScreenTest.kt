@@ -291,7 +291,8 @@ class ScreenTest {
         type("nav 1 Example St"); assertEquals("google.navigation:q=1%20Example%20St", started().data.toString())
         assertTrue(type("wifi off").startsWith("Shizuku is not running")); assertEquals(Settings.Panel.ACTION_WIFI, started().action)
         assertTrue(type("kill spotify").startsWith("Shizuku is not running"))
-        assertTrue(type("find drawing").startsWith("Finding files needs"))
+        shadowOf(app.getSystemService(android.app.AppOpsManager::class.java)).setMode("android:manage_external_storage", Process.myUid(), app.packageName, android.app.AppOpsManager.MODE_ERRORED)
+        type("find drawing"); assertTrue("${texts()}", "Finding files needs All files access." in texts()); shot("find-allow")
     }
 
     @Test fun findListsFiles() {
