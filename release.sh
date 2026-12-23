@@ -1,0 +1,18 @@
+#!/bin/sh
+# Test, build, commit and tag a release:  ./release.sh 1.0.1 "What changed"
+set -eu
+cd "$(dirname "$0")"
+V=${1:?version, such as 1.0.1}; NOTES=${2:?what changed}
+echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Version must look like 1.0.1"; exit 1; }
+if git rev-parse -q --verify "refs/tags/v$V" >/dev/null; then echo "v$V already exists"; exit 1; fi
+[ -f signing.properties ] || { echo "signing.properties is missing. Restore the signing key backup first: an APK signed with a new key can't update the installed app."; exit 1; }
+B=$(($(git log --all --format= -p -- BUILD | sed -n 's/^+\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1) + 1))
+git add -A && git diff --cached --quiet || git commit -qm "$NOTES"
+echo "$V" > VERSION; echo "$B" > BUILD
+printf '## %s (build %s), %s\n%s\n\n' "$V" "$B" "$(date +%F)" "$NOTES" | cat - CHANGELOG.md > CHANGELOG.new
+if ! gradle -q testDebugUnitTest assembleRelease; then rm CHANGELOG.new; git checkout -q VERSION BUILD; echo "Not released: tests or build failed."; exit 1; fi
+mv CHANGELOG.new CHANGELOG.md
+mkdir -p dist && cp app/build/outputs/apk/release/app-release.apk "dist/cli-launcher-$V.apk"
+git add -A && git commit -qm "Release $V" && git tag -a "v$V" -m "$NOTES"
+git bundle create -q dist/cli-launcher-history.bundle --all
+echo "Released $V, build $B: dist/cli-launcher-$V.apk"

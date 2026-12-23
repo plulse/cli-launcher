@@ -1,0 +1,193 @@
+package local.clilauncher
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.role.RoleManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Process
+import android.provider.Settings
+import android.service.notification.StatusBarNotification
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.TextView
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowLauncherApps
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Runs the real screens on Android 17 at the Flip 7's size, and saves pictures to app/build/shots. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [37], qualifiers = "w411dp-h960dp-420dpi")
+class ScreenTest {
+    private val app = RuntimeEnvironment.getApplication()
+    private val me = Process.myUserHandle()
+    private lateinit var screen: ActivityController<MainActivity>
+    private val a get() = screen.get()
+    private val prompt get() = a.findViewById<EditText>(R.id.prompt)
+
+    private fun install(label: String, pkg: String, cat: Int = -1) {
+        val ai = ApplicationInfo().apply { packageName = pkg; name = label; nonLocalizedLabel = label; category = cat }
+        val act = ActivityInfo().apply { packageName = pkg; name = "$pkg.Main"; nonLocalizedLabel = label; applicationInfo = ai; exported = true }
+        val inner = Class.forName("android.content.pm.LauncherActivityInfoInternal").declaredConstructors.maxBy { it.parameterCount }.apply { isAccessible = true }
+        val made = inner.newInstance(*inner.parameterTypes.map { t -> when (t) { ActivityInfo::class.java -> act; android.os.UserHandle::class.java -> me; Boolean::class.java -> false
+            else -> if (t.simpleName == "IncrementalStatesInfo") t.declaredConstructors.first { it.parameterCount > 1 }.apply { isAccessible = true }.let { k -> k.newInstance(*k.parameterTypes.map { p -> when (p) { Boolean::class.java -> false as Any; Float::class.java -> 1f; else -> 0L } }.toTypedArray()) } else null } }.toTypedArray())
+        val outer = LauncherActivityInfo::class.java.declaredConstructors.first { it.parameterTypes.contains(inner.declaringClass) }.apply { isAccessible = true }
+        val info = outer.newInstance(*outer.parameterTypes.map { t -> when { t == inner.declaringClass -> made; t == android.content.Context::class.java -> app; t == android.os.UserHandle::class.java -> me; else -> null } }.toTypedArray()) as LauncherActivityInfo
+        shadow().addActivity(me, info)
+    }
+    private fun shadow() = Shadow.extract<ShadowLauncherApps>(app.getSystemService(LauncherApps::class.java))
+
+    @Before fun start() {
+        listOf("Phone" to "com.samsung.android.dialer", "Messages" to "com.google.android.apps.messaging", "TDV" to "com.tefco.tdv", "Outlook" to "com.microsoft.office.outlook",
+            "Teams" to "com.microsoft.teams", "Camera" to "com.sec.android.app.camera", "Chrome" to "com.android.chrome", "Maps" to "com.google.android.apps.maps",
+            "Spotify" to "com.spotify.music", "Calculator" to "com.sec.android.app.popupcalculator", "Calendar" to "com.samsung.android.calendar", "Settings" to "com.android.settings",
+            "Gallery" to "com.sec.android.gallery3d", "My Files" to "com.sec.android.app.myfiles", "YouTube" to "com.google.android.youtube").forEach { install(it.first, it.second) }
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ComponentName(app, NoteListener::class.java).flattenToString())
+        shadowOf(app.getSystemService(RoleManager::class.java)).addHeldRole(RoleManager.ROLE_HOME)
+        NoteFeed.set(listOf(note("com.microsoft.office.outlook", "Sample: site drawings", 1), note("com.microsoft.office.outlook", "Sample: quote", 2), note("com.google.android.apps.messaging", "Sample: running late", 3)))
+        open()
+    }
+    @After fun stop() { NoteFeed.set(emptyList()) }
+
+    private fun open() { screen = Robolectric.buildActivity(MainActivity::class.java, Intent(Intent.ACTION_MAIN)).setup(); settle() }
+    private fun settle() { repeat(10) { Thread.sleep(20); ShadowLooper.idleMainLooper() } }
+    private fun note(pkg: String, t: String, at: Long) = Note("$pkg$at", pkg, me, t, at, null)
+    private fun type(s: String): String { prompt.setText(s); prompt.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO); settle(); return a.answer }
+    private fun texts(v: View = a.window.decorView): List<String> = if (!v.isShown) emptyList() else when (v) { is TextView -> listOf(v.text.toString()); is ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }; else -> emptyList() }
+    private fun find(s: String, v: View = a.window.decorView): View? = if (!v.isShown) null else if (v is TextView && v.text.toString() == s) v else if (v is ViewGroup) (0 until v.childCount).firstNotNullOfOrNull { find(s, v.getChildAt(it)) } else null
+    private fun target(s: String): View { var v = find(s) ?: error("no '$s' in ${texts()}"); while (!v.hasOnClickListeners()) v = v.parent as View; return v }
+    private fun tap(s: String) { target(s).performClick(); settle() }
+    private fun shot(name: String, v: View = a.window.decorView) {
+        val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b))
+        File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun homeShowsPanels() {
+        val t = texts()
+        shot("home")
+        for (s in listOf("outlook 2", "Sample: quote", "messages", "phone", "tdv", "spotify", "off", "Type help for commands.")) assertTrue("$s in $t", s in t)
+        assertEquals(8, Store(app).favourites.size)
+    }
+
+    @Test fun promptAnswers() {
+        assertEquals("= 800", type("2400/3"))
+        assertEquals("saved: check welds", type("note check welds"))
+        assertEquals("1. check welds", type("notes"))
+        assertEquals("deleted: check welds", type("note del 1"))
+        assertTrue(type("zzz").startsWith("Not found: zzz"))
+        assertTrue(type("version").startsWith("CLI Launcher ${BuildConfig.VERSION_NAME}"))
+        type("help"); shot("help")
+        assertEquals("", prompt.text.toString())
+    }
+
+    @Test fun opensTheAppItSaysItWill() {
+        prompt.setText("ca"); settle(); shot("typing")
+        val first = texts().let { it[it.indexOf("enter") - 1] }
+        assertEquals("opening $first", type("ca"))
+        assertEquals("opening spotify", type("music"))
+        // A command that is also part of an app name must not be marked as opening the app.
+        prompt.setText("apps"); assertFalse("enter" in texts())
+    }
+
+    @Test fun aliasAndMoveAreRemembered() {
+        assertEquals("welding now finds my files", type("alias welding = my files"))
+        assertEquals("opening my files", type("welding"))
+        type("move tdv drawings")
+        open(); type("apps"); tap("folders")
+        assertTrue("- drawings/" in texts()); shot("folders")
+        assertEquals("opening my files", type("welding"))
+    }
+
+    @Test fun timerSetsAnAlarmAndRings() {
+        assertEquals("timer set for 10 min", type("timer 10"))
+        val am = shadowOf(app.getSystemService(AlarmManager::class.java))
+        assertEquals(1, am.scheduledAlarms.size)
+        assertTrue(texts().any { it.matches(Regex("(10:00|9:\\d\\d)")) })
+        TimerReceiver().onReceive(app, Intent())
+        val nm = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
+        assertEquals("Timer done", nm.allNotifications.single().extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("timer off", type("timer off")); assertEquals(0, am.scheduledAlarms.size)
+    }
+
+    @Test fun drawerListsHidesAndFavourites() {
+        tap("apps"); assertTrue(a.drawerOpen); assertTrue("15 apps" in texts()); shot("drawer")
+        target("calculator").performLongClick(); settle(); shot("held")
+        tap("+ favourite"); assertEquals(9, Store(app).favourites.size)
+        target("calculator").performLongClick(); settle(); tap("hide")
+        assertTrue("14 apps, 1 hidden" in texts())
+        prompt.setText("zzz"); settle(); assertTrue("0 apps, 1 hidden" in texts())
+        type("unhide"); assertFalse(a.drawerOpen); tap("apps"); assertTrue("15 apps" in texts())
+        screen.newIntent(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)); assertFalse(a.drawerOpen)
+    }
+
+    @Test fun iconsToggle() {
+        type("icons"); settle(); shot("icons"); assertEquals(1, Store(app).icons); assertTrue(a.drawerOpen)
+        tap("colour"); settle(); assertEquals(2, Store(app).icons); shot("green")
+        tap("green"); assertEquals(0, Store(app).icons)
+    }
+
+    @Test fun swipeUpOpensTheDrawer() {
+        val v = a.window.decorView; val x = v.width / 2f; val y = v.height * .6f
+        fun touch(k: Int, y: Float) = a.dispatchTouchEvent(MotionEvent.obtain(0, 0, k, x, y, 0))
+        touch(MotionEvent.ACTION_DOWN, y); touch(MotionEvent.ACTION_MOVE, y - 200); touch(MotionEvent.ACTION_UP, y - 400); settle()
+        assertTrue(a.drawerOpen)
+    }
+
+    @Test fun setupAppearsWhenAccessIsMissing() {
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
+        open(); shot("setup")
+        assertTrue("tap to allow notifications" in texts()); assertTrue("tap to allow" in texts())
+    }
+
+    @Test fun groupSummariesAreNotCountedTwice() {
+        fun sbn(id: Int, summary: Boolean): StatusBarNotification {
+            val n = Notification.Builder(app, "c").setSmallIcon(R.drawable.ic_fg).setContentTitle("n$id").setGroup("g").setGroupSummary(summary).build()
+            return StatusBarNotification("p", "p", id, null, 1, 1, 0, n, me, id.toLong())
+        }
+        assertEquals(listOf("n1", "n2"), NoteListener.pick(listOf(sbn(0, true), sbn(1, false), sbn(2, false))).map { it.title })
+        assertEquals(listOf("n0"), NoteListener.pick(listOf(sbn(0, true))).map { it.title })
+    }
+
+    @Test fun coverWidgetDraws() {
+        type("timer 10")
+        val v = CoverWidget.views(app).apply(app, FrameLayout(app))
+        val w = 948; val h = 1048
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
+        shot("cover", v)
+        assertEquals("2", v.findViewById<TextView>(R.id.count2).text.toString())
+        assertFalse("private text must stay off the front screen", texts(v).any { "Sample" in it })
+    }
+
+    @Test fun smallerScreenStillFits() {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp-420dpi"); open(); type("apps"); shot("small")
+        val edge = a.window.decorView.width
+        fun walk(v: View) { val p = IntArray(2).also { v.getLocationInWindow(it) }; if (v.isShown) assertTrue("$v", p[0] + v.width <= edge); if (v is ViewGroup) (0 until v.childCount).forEach { walk(v.getChildAt(it)) } }
+        walk(a.window.decorView)
+    }
+}

@@ -22,7 +22,8 @@ class CoverWidget : AppWidgetProvider() {
         }
 
         fun views(c: Context) = RemoteViews(c.packageName, R.layout.cover).apply {
-            setTextViewText(R.id.battery, "${c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)}%")
+            val charge = c.getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            setTextViewText(R.id.battery, if (charge in 0..100) "$charge%" else "")
             val left = Store(c).timerEnd - System.currentTimeMillis()
             setViewVisibility(R.id.timer, if (left > 0) View.VISIBLE else View.GONE)
             setChronometer(R.id.timer, SystemClock.elapsedRealtime() + left, "timer %s", left > 0)

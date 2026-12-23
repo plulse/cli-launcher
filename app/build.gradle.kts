@@ -53,3 +53,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
 }
+
+tasks.withType<Test> {
+    maxHeapSize = "3g"
+    // Lets the test library come from a mirror: -ProbolectricRepo=<url>
+    (findProperty("robolectricRepo") as String?)?.let { systemProperty("robolectric.dependency.repo.url", it) }
+}

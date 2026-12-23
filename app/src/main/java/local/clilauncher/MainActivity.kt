@@ -171,7 +171,7 @@ class MainActivity : Activity() {
         val screens = FrameLayout(this).apply { addView(home, FrameLayout.LayoutParams(MATCH, MATCH)); addView(drawer, FrameLayout.LayoutParams(MATCH, MATCH)) }
 
         outScroll = object : ScrollView(this) {
-            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(dp(200), View.MeasureSpec.AT_MOST))
+            override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(dp(330), View.MeasureSpec.AT_MOST))
         }.apply { addView(out.apply { setPadding(0, dp(6), 0, dp(6)) }) }
 
         prompt = EditText(this).apply {
@@ -189,7 +189,7 @@ class MainActivity : Activity() {
         appsButton = button("apps") { prompt.setText(""); showDrawer(!drawerOpen) }.apply { background = outline() }
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text(">")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(appsButton, LinearLayout.LayoutParams(WRAP, dp(44)))
+            addView(text("> ")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(appsButton, LinearLayout.LayoutParams(WRAP, dp(44)).apply { topMargin = dp(6); bottomMargin = dp(2) })
         }
         return column().apply {
             setBackgroundColor(android.graphics.Color.BLACK)
