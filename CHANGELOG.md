@@ -1,3 +1,6 @@
+## 1.2.0 (build 6), 2026-12-23
+Swipe right for notes and tasks, swipe left for widgets from other apps. Boxes over a picture background are now see-through, and options sets how much. New commands: task, tasks, widgets, transparency.
+
 ## 1.1.0 (build 5), 2026-12-23
 Buttons under the prompt (apps, notes, timer, torch, options), which also raises it. Black, green or full colour picture backgrounds. Desk mode when half folded. Finished front screen widget with favourites. Change and reorder favourites. New commands: unit conversion, weight, today, tomorrow, remind, reminders, alarm, text, nav, find, play, pause, next, prev, and with Shizuku: wifi, bluetooth, data, kill.
 
