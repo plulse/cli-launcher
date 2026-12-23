@@ -90,6 +90,7 @@ sealed interface Cmd {
     data object Tasks : Cmd
     data object Widgets : Cmd
     data class NewTask(val text: String) : Cmd
+    data class Key(val command: String) : Cmd
     data class Transparency(val percent: Int, val sides: Boolean) : Cmd
     data object Options : Cmd
     data object Reminders : Cmd
@@ -142,6 +143,7 @@ sealed interface Cmd {
                 "desk" -> return Desk
                 "tasks" -> return Tasks
                 "widgets" -> return Widgets
+                "button" -> return Key("")
                 "task" -> return Usage("task <text>, or tasks to see them")
                 "transparency" -> return Usage(CLEAR)
                 "options" -> return Options
@@ -173,6 +175,7 @@ sealed interface Cmd {
                     return rest.substring(4).trim().toIntOrNull()?.let { NoteDelete(it) } ?: Note(rest)
                 }
                 "task" -> return NewTask(rest)
+                "button" -> return Key(rest.lowercase())
                 "transparency" -> return rest.substringAfterLast(' ').removeSuffix("%").toIntOrNull()?.takeIf { it in 0..100 && rest.substringBeforeLast(' ', "").trim().lowercase() in listOf("", "sidebar", "sidebars") }?.let { Transparency(it, ' ' in rest) } ?: Usage(CLEAR)
                 "call" -> return Call(rest)
                 "web" -> return Web(rest)

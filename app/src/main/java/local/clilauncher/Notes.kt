@@ -42,7 +42,7 @@ class NoteListener : NotificationListenerService() {
     private val refresh = Runnable { read() }
 
     override fun onListenerConnected() { NoteFeed.service = this; read() }
-    override fun onListenerDisconnected() { NoteFeed.service = null; main.removeCallbacks(refresh); NoteFeed.set(emptyList()) }
+    override fun onListenerDisconnected() { NoteFeed.service = null; main.removeCallbacks(refresh); NoteFeed.set(emptyList()); CoverWidget.update(this) }
     override fun onNotificationPosted(n: StatusBarNotification?) = soon()
     override fun onNotificationRemoved(n: StatusBarNotification?) = soon()
 

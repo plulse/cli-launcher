@@ -190,8 +190,8 @@ class ScreenTest {
     }
 
     @Test fun buttonsUnderThePrompt() {
-        val t = texts(); assertTrue("$t", t.containsAll(listOf("apps", "notes", "timer", "torch", "options")))
-        type("note check welds"); tap("notes"); assertTrue("1. check welds" in texts()); back(); assertFalse("1. check welds" in texts())
+        val t = texts(); assertTrue("$t", t.containsAll(listOf("apps", "today", "timer", "torch", "options")))
+        type("note check welds"); type("tasks"); assertTrue("1. check welds" in texts()); back(); assertFalse("1. check welds" in texts())
         tap("timer"); shot("timers"); tap("15"); assertEquals("timer set for 15 min", a.answer)
         val low = a.window.decorView.height - IntArray(2).also { prompt.getLocationInWindow(it) }[1] - prompt.height
         assertTrue("the prompt sits above the buttons", low >= 44 * a.resources.displayMetrics.density)
@@ -377,24 +377,56 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
             shadowOf(a).receiveResult(i, android.app.Activity.RESULT_OK, null); settle() }
         tap("month"); allow(); assertEquals("${texts()}", 1, Store(app).widgets.size)
         host.setAppWidgetIdToAllocate(12); tap("+ widget"); tap("+ outlook"); tap("agenda"); allow(); assertEquals(2, Store(app).widgets.size)
-        tap("arrange"); shot("widgets-arrange"); val h = Store(app).widgets[0]; tap("+"); assertEquals(h.height + 30, Store(app).widgets[0].height)
-        tap("down"); assertEquals(h.id, Store(app).widgets[1].id); tap("remove"); assertEquals(h.id, Store(app).widgets.single().id)
+        fun cells(v: View = a.window.decorView): List<View> = if (!v.isShown) emptyList() else if (v.contentDescription in listOf("Month", "Agenda")) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { cells(v.getChildAt(it)) } else emptyList()
+        tap("edit"); cells()[0].performClick(); settle(); val h = Store(app).widgets[0]; tap("taller"); assertEquals(h.height + 20, Store(app).widgets[0].height)
+        tap("narrower"); tap("narrower"); assertEquals("50", Store(app).widgetWidths["${h.id}"])
+        // Drag the corner: sideways must resize and not close the panel.
+        val full = cells()[1].width; val grip = a.window.decorView.findViewWithTag<View>("resize"); val at = IntArray(2).also { grip.getLocationInWindow(it) }; val t0 = android.os.SystemClock.uptimeMillis()
+        fun touch(k: Int, dx: Float, dy: Float) { a.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 50, k, at[0] + 20 + dx, at[1] + 20 + dy, 0)) }
+        val before = Store(app).widgets[0].height; val d = a.resources.displayMetrics.density
+        touch(MotionEvent.ACTION_DOWN, 0f, 0f); for (i in 1..5) touch(MotionEvent.ACTION_MOVE, full * .05f * i, 20 * d * i); touch(MotionEvent.ACTION_UP, full * .25f, 100 * d); settle()
+        assertEquals("widgets", a.sideOpen); assertEquals("75", Store(app).widgetWidths["${h.id}"]); assertEquals((before + 100).toDouble(), Store(app).widgets[0].height.toDouble(), 2.0)
+        tap("narrower"); cells()[0].performClick(); settle(); cells()[1].performClick(); settle(); tap("narrower"); tap("narrower"); shot("widgets-edit")
+        fun left(v: View) = IntArray(2).also { v.getLocationInWindow(it) }
+        assertEquals("two halves share a row", left(cells()[0])[1], left(cells()[1])[1]); assertTrue(left(cells()[1])[0] >= left(cells()[0])[0] + cells()[0].width)
+        cells()[1].performClick(); settle(); cells()[0].performClick(); settle(); tap("down"); assertEquals(h.id, Store(app).widgets[1].id); tap("remove"); assertEquals(12, Store(app).widgets.single().id); assertFalse("its width goes too", "${h.id}" in Store(app).widgetWidths)
         tap("done"); open(); type("widgets"); assertEquals("kept after a restart", 1, Store(app).widgets.size); assertFalse("widget not available" in texts())
+    }
+
+    @Test fun secondButtonCanBeChanged() {
+        target("today").performLongClick(); settle(); shot("second"); tap("weight"); assertTrue("weight" in texts())
+        tap("weight"); assertEquals("weight ", prompt.text.toString()); prompt.setText("")
+        type("button spotify"); tap("spotify"); assertEquals("opening spotify", a.answer)
+        type("button tasks"); repeat(2) { tap("tasks"); assertEquals("notes", a.sideOpen); back(); assertEquals(null, a.sideOpen) }
+        open(); assertTrue("remembered", "tasks" in texts())
+    }
+
+    @Test fun pictureStaysStillBehindAMovingSidebar() {
+        a.useImage(picture()); settle(); settle(); type("transparency 100"); type("transparency sidebars 100"); prompt.setText("")
+        val v = a.window.decorView; val t0 = android.os.SystemClock.uptimeMillis(); val y = v.height * 6 / 10
+        fun look(): Int { val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); return b.getPixel(v.width / 10, y) }
+        val still = look()
+        fun at(k: Int, p: Float) { a.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + (p * 1000).toLong(), k, v.width * p, v.height * .3f, 0)); settle() }
+        at(MotionEvent.ACTION_DOWN, .2f); for (p in listOf(.3f, .5f, .7f)) { at(MotionEvent.ACTION_MOVE, p); if (p > .4f) assertEquals("at $p", still, look()) }
+        shot("moving"); at(MotionEvent.ACTION_UP, .9f)
     }
 
     @Test fun optionsPanel() { tap("options"); shot("options"); tap("app icons"); assertEquals(1, Store(app).icons) }
 
     @Test fun coverWidgetDraws() {
         type("timer 10")
+        // The size and density of the widget on the Flip 7's front screen, measured from a photo of it.
+        RuntimeEnvironment.setQualifiers("w462dp-h511dp-land-320dpi"); val w = 832; val h = 742
         val v = CoverWidget.views(app).apply(app, FrameLayout(app))
-        val w = 948; val h = 1048
         v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
         shot("cover", v)
         assertEquals("2", v.findViewById<TextView>(R.id.count2).text.toString())
         // The widget is not on a screen here, so look at every text it holds.
         fun held(x: View): List<String> = when (x) { is TextView -> listOf(x.text.toString()); is ViewGroup -> (0 until x.childCount).flatMap { held(x.getChildAt(it)) }; else -> emptyList() }
         val t = held(v)
-        assertTrue("$t", t.containsAll(listOf("phone", "tdv", "outlook")))
+        assertTrue("$t", t.containsAll(listOf("phone", "tdv", "outlook", "spotify")))
+        fun low(x: View): Int = if (x.visibility != View.VISIBLE) 0 else x.bottom + 0.coerceAtLeast(if (x is ViewGroup) (0 until x.childCount).maxOfOrNull { low(x.getChildAt(it)) - x.height } ?: 0 else 0)
+        assertTrue("everything fits: ${low(v)}", low(v) <= h)
         assertFalse("private text must stay off the front screen: $t", t.any { "Sample" in it })
     }
 

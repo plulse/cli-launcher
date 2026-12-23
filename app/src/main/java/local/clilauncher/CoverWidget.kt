@@ -1,5 +1,6 @@
 package local.clilauncher
 
+import android.app.ActivityOptions
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -38,21 +39,29 @@ class CoverWidget : AppWidgetProvider() {
                     setTextViewText(name, label(c, g.pkg))
                     setTextViewText(count, g.items.size.toString())
                     c.packageManager.getLaunchIntentForPackage(g.pkg)?.let {
-                        setOnClickPendingIntent(row, PendingIntent.getActivity(c, i, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                        setOnClickPendingIntent(row, open(c, i, it))
                     }
                 }
             }
             val fav = Store(c).favourites.filter { '#' !in it }.mapNotNull { shortcut(c, it) }
-            listOf(R.id.fav1, R.id.fav2, R.id.fav3, R.id.fav4).forEachIndexed { i, v ->
+            val slots = listOf(R.id.fav1, R.id.fav2, R.id.fav3, R.id.fav4, R.id.fav5, R.id.fav6, R.id.fav7, R.id.fav8)
+            // Three notifications leave room for three rows of favourites.
+            setViewVisibility(R.id.favs3, if (fav.size > 4) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.favs4, if (fav.size > 6 && groups.size < 3) View.VISIBLE else View.GONE)
+            slots.forEachIndexed { i, v ->
                 val f = fav.getOrNull(i)
                 setViewVisibility(v, if (f == null) View.INVISIBLE else View.VISIBLE)
                 if (f != null) {
                     setTextViewText(v, f.first)
-                    setOnClickPendingIntent(v, PendingIntent.getActivity(c, 10 + i, f.second, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                    setOnClickPendingIntent(v, open(c, 10 + i, f.second))
                 }
             }
+            setTextViewText(R.id.empty, if (NoteFeed.service == null) "notifications not connected" else "no notifications")
             setViewVisibility(R.id.empty, if (BuildConfig.NOTES && groups.isEmpty()) View.VISIBLE else View.GONE)
         }
+
+        /** Samsung wants the screen named: 0 is the main one, 1 the front. */
+        private fun open(c: Context, code: Int, i: Intent): PendingIntent = PendingIntent.getActivity(c, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT, ActivityOptions.makeBasic().setLaunchDisplayId(1).toBundle())
 
         private fun shortcut(c: Context, key: String): Pair<String, Intent>? {
             val n = ComponentName.unflattenFromString(key) ?: return null

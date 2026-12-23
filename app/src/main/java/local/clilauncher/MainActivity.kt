@@ -30,6 +30,7 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -81,6 +82,7 @@ class MainActivity : Activity() {
     private lateinit var hits: LinearLayout
     private lateinit var prompt: EditText
     private lateinit var appsButton: TextView
+    private lateinit var spare: TextView
     private val main = Handler(Looper.getMainLooper())
     private val history = ArrayList<String>()
     private var at = 0
@@ -154,7 +156,15 @@ class MainActivity : Activity() {
         reload(first = true)
     }
 
-    override fun onStart() { super.onStart(); foldWatch.addWindowLayoutInfoListener(this, mainExecutor, foldChanged); music.start(); widgetSide.start() }
+    /** A sideways drag that belongs to something inside a side panel, not to the panel. */
+    fun holdSides() = sides.hold()
+
+    override fun onStart() {
+        super.onStart()
+        // Android can leave the listener unconnected after an update.
+        if (BuildConfig.NOTES && NoteFeed.service == null && notesAllowed()) runCatching { NotificationListenerService.requestRebind(ComponentName(this, NoteListener::class.java)) }
+        foldWatch.addWindowLayoutInfoListener(this, mainExecutor, foldChanged); music.start(); widgetSide.start()
+    }
     override fun onStop() { super.onStop(); foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop(); widgetSide.stop() }
 
     override fun onDestroy() { apps.unwatch(changes); Shell.forget(); super.onDestroy() }
@@ -240,8 +250,9 @@ class MainActivity : Activity() {
             })
         }
         appsButton = key("apps") { prompt.setText(""); showDrawer(!drawerOpen) }
+        spare = key(store.button.substringBefore(' ')) { pressSpare() }.apply { ellipsize = android.text.TextUtils.TruncateAt.END; setOnLongClickListener { chooseSpare(); true } }
         val keys = LinearLayout(this).apply {
-            listOf(appsButton, key("notes") { openSide(notesSide) }, key("timer") { toggle("timer") { timers() } }, key("torch") { torch() }, key("options") { toggle("options") { options() } })
+            listOf(appsButton, spare, key("timer") { toggle("timer") { timers() } }, key("torch") { torch() }, key("options") { toggle("options") { options() } })
                 .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), if (k.text.length > 5) 1.3f else 1f).apply { if (i > 0) marginStart = dp(6) }) }
         }
         val line = LinearLayout(this).apply {
@@ -364,6 +375,26 @@ class MainActivity : Activity() {
         }
     }
 
+    // ---- the button you can choose
+
+    /** A command that needs more typing goes into the prompt. Anything else runs straight away. */
+    private fun pressSpare() {
+        val q = store.button
+        if (drawerOpen) showDrawer(false)
+        if (showing == q) { say {}; return }
+        if (understand(q) !is Cmd.Usage && q !in listOf("web", "call", "note")) { run(q); if (q in listOf("today", "tomorrow", "reminders")) showing = q; return }
+        prompt.setText("$q "); prompt.setSelection(prompt.length()); showKeyboard(prompt)
+    }
+
+    private fun chooseSpare() = say { o ->
+        o.addView(text("second button, or type button <any command or app>", DIM))
+        listOf("today", "tasks", "widgets", "web", "call", "text", "remind", "weight", "find", "desk", "clear", "reminders").chunked(3).forEach { l ->
+            o.addView(choices(*l.map { Triple(it, store.button == it) { setSpare(it) } }.toTypedArray()))
+        }
+    }
+
+    private fun setSpare(q: String) { store.button = q; spare.text = q.substringBefore(' '); tell("second button: $q") }
+
     // ---- button panels
 
     private fun toggle(name: String, show: () -> Unit) { if (showing == name) say {} else { if (drawerOpen) showDrawer(false); show(); showing = name } }
@@ -385,6 +416,7 @@ class MainActivity : Activity() {
             }
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
+            it.addView(row("second button", store.button) { chooseSpare() })
             it.addView(row("app icons", listOf("off", "colour", "green")[store.icons]) { store.icons = (store.icons + 1) % 3; options() })
             it.addView(row("favourites", "change") { favouritesHelp() })
             it.addView(row("desk mode", if (deskByHand) "on" else "off") { deskByHand = !deskByHand; showDesk(); options() })
@@ -536,6 +568,7 @@ class MainActivity : Activity() {
             Cmd.Options -> options()
             Cmd.Tasks -> openSide(notesSide)
             Cmd.Widgets -> openSide(widgetSide)
+            is Cmd.Key -> if (c.command.isEmpty()) chooseSpare() else setSpare(c.command)
             is Cmd.NewTask -> { store.tasks += Task(false, c.text); tell("task added: ${c.text}") }
             is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
@@ -781,6 +814,7 @@ class MainActivity : Activity() {
             alias <word> = <app>, unalias <word>
             move <app> <folder>
             hide <app>, unhide
+            button <command>     choose the second button
             options, setup, version
         """.trimIndent()
     }

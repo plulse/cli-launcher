@@ -1,7 +1,7 @@
-<!-- The space at the bottom keeps everything clear of the front cameras. -->
+<!-- Samsung keeps the widget clear of the front cameras by itself. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@android:id/background" android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@color/bg" android:orientation="vertical" android:paddingStart="20dp" android:paddingTop="16dp" android:paddingEnd="20dp" android:paddingBottom="64dp">
+    android:background="@color/bg" android:orientation="vertical" android:paddingStart="20dp" android:paddingTop="16dp" android:paddingEnd="20dp" android:paddingBottom="12dp">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
         <TextClock android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="monospace" android:format12Hour="HH:mm" android:format24Hour="HH:mm" android:includeFontPadding="false" android:maxLines="1" android:textColor="@color/fg" android:textSize="48sp" android:textStyle="bold" />
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="end" android:orientation="vertical">
@@ -32,5 +32,13 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="42dp">
         <TextView android:id="@+id/fav3" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/fav4" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/favs3" android:layout_width="match_parent" android:layout_height="42dp">
+        <TextView android:id="@+id/fav5" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/fav6" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/favs4" android:layout_width="match_parent" android:layout_height="42dp">
+        <TextView android:id="@+id/fav7" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/fav8" style="@style/CoverText" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end" />
     </LinearLayout>
 </LinearLayout>

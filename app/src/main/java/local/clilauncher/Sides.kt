@@ -32,6 +32,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import kotlin.math.abs
 
 /** A panel that slides in over the home screen. If it is see-through it draws the picture itself, so the home screen's text never shows behind its own. */
@@ -55,7 +56,7 @@ open class Side(protected val a: MainActivity, val fromLeft: Boolean, private va
 
     override fun onDraw(g: Canvas) {
         g.drawColor(Color.BLACK)
-        if (shade != Color.BLACK) { g.save(); g.translate(-left.toFloat(), 0f); picture.draw(g); g.restore(); g.drawColor(shade) }
+        if (shade != Color.BLACK) { g.save(); g.translate(-left - translationX, 0f); picture.draw(g); g.restore(); g.drawColor(shade) }
         val w = a.dp(1).toFloat()
         if (fromLeft) g.drawRect(width - w, 0f, width.toFloat(), height.toFloat(), edge) else g.drawRect(0f, 0f, w, height.toFloat(), edge)
     }
@@ -99,7 +100,7 @@ class Sides(private val a: MainActivity, private val under: View, private val al
 
     private fun away(s: Side) = (if (s.fromLeft) -1f else 1f) * s.layoutParams.width.coerceAtLeast(1)
     private fun ready(s: Side) { if (s.visibility != VISIBLE) { s.refresh(); s.translationX = away(s); s.visibility = VISIBLE; dim.visibility = VISIBLE } }
-    private fun place(s: Side, at: Float) { s.translationX = at; dim.alpha = .7f * (1 - abs(at / away(s))) }
+    private fun place(s: Side, at: Float) { s.translationX = at; s.invalidate(); dim.alpha = .7f * (1 - abs(at / away(s))) }
 
     fun show(s: Side?) {
         val old = open
@@ -115,6 +116,8 @@ class Sides(private val a: MainActivity, private val under: View, private val al
         if (!ValueAnimator.areAnimatorsEnabled() || s.translationX == to) { done(); return }
         s.animate().translationX(to).setDuration(160).setUpdateListener { place(s, s.translationX) }.withEndAction { done() }.start()
     }
+
+    fun hold() { watching = false }
 
     /** True once a sideways pull has begun, after which the views below must not see the touch. [cancel] tells them it is over. */
     fun touch(e: MotionEvent, canOpen: Boolean, cancel: () -> Unit): Boolean {
@@ -240,8 +243,10 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
     private val host = AppWidgetHost(a, 1)
     private val views = HashMap<Int, AppWidgetHostView>()
     private val list = a.column()
-    private val keys = LinearLayout(a)
+    private val keys = a.column()
     private var editing = false
+    /** The widget being moved or resized. */
+    private var picked = 0
     private var choosing = false
     private var group: String? = null
 
@@ -267,7 +272,7 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
 
     fun start() { runCatching { host.startListening() } }
     fun stop() { runCatching { host.stopListening() } }
-    override fun closed() { editing = false; choosing = false; group = null }
+    override fun closed() { editing = false; picked = 0; choosing = false; group = null }
     /** The back gesture leaves the list of widgets first. */
     fun back(): Boolean { if (!choosing) return false; choosing = false; group = null; refresh(); return true }
 
@@ -276,37 +281,91 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
         if (choosing) choices() else {
             val l = store.widgets
             if (l.isEmpty()) list.addView(a.text("No widgets yet. Tap + widget to add one.", DIM))
-            l.forEachIndexed { i, w -> show(i, w) }
+            rows(l)
         }
-        val b = if (choosing) listOf(a.button("cancel") { back() }) else listOf(a.button("+ widget") { choosing = true; refresh(); scroll.scrollTo(0, 0) }) +
-            if (store.widgets.isEmpty()) emptyList() else listOf(a.button(if (editing) "done" else "arrange", editing) { editing = !editing; refresh() })
-        b.forEach { keys.addView(it.apply { if (!isSelected) background = LayerDrawable(arrayOf(pressable(), a.outline())) }, LayoutParams(0, a.dp(44), 1f).apply { if (keys.childCount > 0) marginStart = a.dp(6) }) }
+        fun line(vararg b: TextView) = keys.addView(LinearLayout(a).apply {
+            b.forEachIndexed { i, k -> addView(k.apply { textSize = 14f; setPadding(0, 0, 0, 0); if (!isSelected) background = LayerDrawable(arrayOf(pressable(), a.outline())) }, LayoutParams(0, a.dp(44), 1f).apply { bottomMargin = a.dp(6); if (i > 0) marginStart = a.dp(6) }) }
+        })
+        val w = store.widgets.find { it.id == picked }
+        if (choosing) line(a.button("cancel") { back() })
+        else if (!editing) {
+            val add = a.button("+ widget") { choosing = true; refresh(); scroll.scrollTo(0, 0) }
+            if (store.widgets.isEmpty()) line(add) else line(add, a.button("edit") { editing = true; refresh() })
+        } else {
+            if (w == null) keys.addView(a.text("tap a widget to move or resize it", DIM).apply { setPadding(0, 0, 0, a.dp(8)) })
+            else {
+                line(a.button("up") { move(w, -1) }, a.button("down") { move(w, 1) }, a.button("remove") { remove(w) })
+                line(a.button("narrower") { size(w, wide(w) - 25, w.height) }, a.button("wider") { size(w, wide(w) + 25, w.height) }, a.button("shorter") { size(w, wide(w), w.height - 20) }, a.button("taller") { size(w, wide(w), w.height + 20) })
+            }
+            line(a.button("done", true) { editing = false; picked = 0; refresh() })
+        }
     }
 
-    private fun show(i: Int, w: Widget) {
+    private fun wide(w: Widget) = store.widgetWidths[w.id.toString()]?.toIntOrNull()?.coerceIn(25, 100) ?: 100
+    /** How many pixels a widget of the full width gets. */
+    private fun room() = (layoutParams.width.takeIf { it > 0 } ?: (a.resources.displayMetrics.widthPixels * 88 / 100)) - paddingLeft - paddingRight
+
+    private fun move(w: Widget, by: Int) {
+        val l = store.widgets.toMutableList(); val i = l.indexOfFirst { it.id == w.id }
+        if (i >= 0 && i + by in l.indices) { l.add(i + by, l.removeAt(i)); store.widgets = l }
+        refresh()
+    }
+
+    private fun size(w: Widget, wide: Int, high: Int) {
+        store.widgetWidths += w.id.toString() to wide.coerceIn(25, 100).toString()
+        store.widgets = store.widgets.map { if (it.id == w.id) Widget(it.id, high.coerceIn(MIN, MAX)) else it }
+        refresh()
+    }
+
+    /** Side by side for as long as they fit. */
+    private fun rows(l: List<Widget>) {
+        var row: LinearLayout? = null
+        var used = 0
+        for (w in l) {
+            val part = wide(w)
+            if (row == null || used + part > 100) { row = LinearLayout(a); used = 0; list.addView(row, LayoutParams(MATCH, WRAP).apply { bottomMargin = a.dp(8) }) }
+            row.addView(cell(w), LayoutParams(room() * part / 100, a.dp(w.height))); used += part
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun cell(w: Widget) = FrameLayout(a).apply {
         val info = manager.getAppWidgetInfo(w.id)
-        if (info == null) list.addView(a.row("widget not available", "remove") { remove(w) })
+        if (info == null) addView(a.row("widget not available", "remove") { remove(w) })
         else {
             val v = views.getOrPut(w.id) { host.createView(a, w.id, info) }
             (v.parent as? ViewGroup)?.removeView(v)
-            list.addView(v, LayoutParams(MATCH, a.dp(w.height)).apply { bottomMargin = a.dp(8) })
-            val wide = (a.resources.displayMetrics.widthPixels * .88f / a.resources.displayMetrics.density) - 28
-            v.updateAppWidgetSize(Bundle(), listOf(SizeF(wide, w.height.toFloat())))
+            addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+            v.updateAppWidgetSize(Bundle(), listOf(SizeF(room() * wide(w) / 100 / a.resources.displayMetrics.density, w.height.toFloat())))
         }
-        if (!editing) return
-        fun change(f: (MutableList<Widget>) -> Unit) { store.widgets = store.widgets.toMutableList().also(f); refresh() }
-        list.addView(LinearLayout(a).apply {
-            fun key(s: String, name: String, f: () -> Unit) = addView(a.button(s) { f() }.apply { contentDescription = name; setPadding(0, 0, 0, 0) }, LayoutParams(0, WRAP, 1f))
-            key("up", "move up") { change { if (i > 0) it.add(i - 1, it.removeAt(i)) } }
-            key("down", "move down") { change { if (i < it.size - 1) it.add(i + 1, it.removeAt(i)) } }
-            key("-", "shorter") { change { it[i] = Widget(w.id, (w.height - 30).coerceAtLeast(MIN)) } }
-            key("+", "taller") { change { it[i] = Widget(w.id, (w.height + 30).coerceAtMost(MAX)) } }
-            key("remove", "remove") { remove(w) }
-        })
-        list.addView(a.line().apply { (layoutParams as LayoutParams).bottomMargin = a.dp(8) })
+        if (!editing) return@apply
+        val on = w.id == picked
+        // Covers the widget, so that a tap picks it instead of using it.
+        addView(View(a).apply {
+            background = a.outline().apply { if (on) setStroke(a.dp(2), FG) }
+            contentDescription = info?.loadLabel(a.packageManager) ?: "widget"; isSelected = on
+            setOnClickListener { picked = if (on) 0 else w.id; refresh() }
+        }, FrameLayout.LayoutParams(MATCH, MATCH))
+        if (!on) return@apply
+        val whole = this
+        addView(a.text("//", HI).apply {
+            gravity = Gravity.CENTER; setBackgroundColor(DARK); contentDescription = "drag to resize"; tag = "resize"
+            var x = 0f; var y = 0f; var wd = 0; var ht = 0
+            setOnTouchListener { _, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { a.holdSides(); scroll.requestDisallowInterceptTouchEvent(true); x = e.rawX; y = e.rawY; wd = whole.width; ht = whole.height }
+                    MotionEvent.ACTION_MOVE -> whole.layoutParams = whole.layoutParams.apply { width = (wd + e.rawX - x).toInt().coerceIn(room() / 4, room()); height = (ht + e.rawY - y).toInt().coerceIn(a.dp(MIN), a.dp(MAX)) }
+                    // The width settles on the nearest quarter, so that widgets line up.
+                    // Posted, because rebuilding the list while it is still handing out this touch breaks it.
+                    MotionEvent.ACTION_UP -> { val p = whole.layoutParams; val part = Math.round(p.width * 4f / room()) * 25; val high = Math.round(p.height / a.resources.displayMetrics.density); list.post { size(w, part, high) } }
+                    MotionEvent.ACTION_CANCEL -> list.post { refresh() }
+                }
+                true
+            }
+        }, FrameLayout.LayoutParams(a.dp(44), a.dp(44), Gravity.BOTTOM or Gravity.END))
     }
 
-    private fun remove(w: Widget) { store.widgets = store.widgets.filter { it.id != w.id }; views.remove(w.id); host.deleteAppWidgetId(w.id); refresh() }
+    private fun remove(w: Widget) { store.widgets = store.widgets.filter { it.id != w.id }; store.widgetWidths -= w.id.toString(); views.remove(w.id); host.deleteAppWidgetId(w.id); refresh() }
 
     private fun choices() {
         list.addView(a.text("choose an app", DIM))
@@ -356,5 +415,5 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
     private fun forget() { store.pendingWidget.let { if (it != 0) host.deleteAppWidgetId(it) }; store.pendingWidget = 0 }
     private fun failed() { forget(); refresh(); list.addView(a.text("That widget could not be added.", WARN), 0) }
 
-    companion object { const val BIND = 5; const val SET_UP = 6; private const val MIN = 60; private const val MAX = 600 }
+    companion object { const val BIND = 5; const val SET_UP = 6; private const val MIN = 40; private const val MAX = 800 }
 }
