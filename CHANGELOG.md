@@ -1,3 +1,6 @@
+## 1.3.0 (build 7), 2026-12-23
+The sidebars have their own transparency setting, apart from the boxes on the home screen. They start solid. Also new since 1.1.0: swipe right for notes and tasks, swipe left for widgets, and see-through boxes over a picture background.
+
 ## 1.2.0 (build 6), 2026-12-23
 Swipe right for notes and tasks, swipe left for widgets from other apps. Boxes over a picture background are now see-through, and options sets how much. New commands: task, tasks, widgets, transparency.
 
