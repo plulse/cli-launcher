@@ -1,3 +1,6 @@
+## 1.4.0 (build 8), 2026-12-23
+Front screen: tap the clock on the widget for a full page, plus a larger widget to try and up to 8 favourites. Widgets in the sidebar can be resized and sit side by side. The second button under the prompt can run any command. The picture stays still behind a moving sidebar.
+
 ## 1.3.0 (build 7), 2026-12-23
 The sidebars have their own transparency setting, apart from the boxes on the home screen. They start solid. Also new since 1.1.0: swipe right for notes and tasks, swipe left for widgets, and see-through boxes over a picture background.
 
