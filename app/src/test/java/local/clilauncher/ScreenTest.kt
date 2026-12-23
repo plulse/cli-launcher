@@ -191,10 +191,8 @@ class ScreenTest {
 
     @Test fun buttonsUnderThePrompt() {
         val t = texts(); assertTrue("$t", t.containsAll(listOf("apps", "notes", "timer", "torch", "options")))
-        type("note check welds"); tap("notes"); assertTrue("1. check welds" in texts())
-        tap("notes"); assertFalse("a second tap closes it", "1. check welds" in texts())
+        type("note check welds"); tap("notes"); assertTrue("1. check welds" in texts()); back(); assertFalse("1. check welds" in texts())
         tap("timer"); shot("timers"); tap("15"); assertEquals("timer set for 15 min", a.answer)
-        tap("notes"); tap("+ new note"); assertEquals("note ", prompt.text.toString())
         val low = a.window.decorView.height - IntArray(2).also { prompt.getLocationInWindow(it) }[1] - prompt.height
         assertTrue("the prompt sits above the buttons", low >= 44 * a.resources.displayMetrics.density)
     }
@@ -217,7 +215,7 @@ class ScreenTest {
     }
 
     @Test fun backgrounds() {
-        fun corner(): Int { val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); return b.getPixel(3, v.height / 2) }
+        fun corner(): Int { val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); return b.getPixel(3, v.height - 3) }
         assertEquals(android.graphics.Color.BLACK, corner())
         a.useImage(picture()); settle(); settle()
         assertEquals(Background.GREEN, Store(app).background); shot("bg-green")
@@ -304,6 +302,77 @@ class ScreenTest {
     }
 
     @Test fun fullAppNameBeatsACommand() { install("Find My Device", "x.find"); open(); assertEquals("opening find my device", type("find my device")) }
+
+    private fun back() { a.window.decorView.dispatchKeyEvent(android.view.KeyEvent(0, 4)); if (a.sideOpen != null) { MainActivity::class.java.getDeclaredMethod("back").apply { isAccessible = true }.invoke(a) }; settle() }
+    /** A slow pull across the screen, ending with a pause so that only the distance counts. */
+    private fun pull(from: Float, to: Float, y: Float = .3f, end: Int = MotionEvent.ACTION_UP) {
+        val v = a.window.decorView; val t0 = android.os.SystemClock.uptimeMillis()
+        fun at(k: Int, p: Float, t: Long) = a.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + t, k, v.width * p, v.height * y, 0))
+        at(MotionEvent.ACTION_DOWN, from, 0); for (i in 1..10) at(MotionEvent.ACTION_MOVE, from + (to - from) * i / 10, i * 60L)
+        for (i in 1..5) at(MotionEvent.ACTION_MOVE, to, 600 + i * 60L); if (y == .31f) { settle(); shot("pulling") }; at(end, to, 960); settle(); ShadowLooper.idleMainLooper(400, TimeUnit.MILLISECONDS); settle()
+    }
+
+    @Test fun sidesFollowThePull() {
+        pull(.2f, .9f, .31f); assertEquals("notes", a.sideOpen)
+        pull(.4f, .9f); assertEquals("pulling further changes nothing", "notes", a.sideOpen)
+        pull(.8f, .1f); assertEquals(null, a.sideOpen); assertFalse("tasks" in texts())
+        pull(.8f, .1f); assertEquals("widgets", a.sideOpen); shot("widgets-empty")
+        pull(.2f, .9f); assertEquals(null, a.sideOpen)
+        pull(.2f, .45f); assertEquals("a short pull springs back", null, a.sideOpen); assertFalse("tasks" in texts())
+        pull(.2f, .9f, end = MotionEvent.ACTION_CANCEL); assertEquals(null, a.sideOpen)
+        pull(.2f, .9f, .95f); assertEquals("not from the prompt", null, a.sideOpen)
+        type("apps"); pull(.2f, .9f); assertEquals("not over the drawer", null, a.sideOpen); type("version")
+        assertEquals("opening spotify", run { pull(.2f, .9f); back(); tap("spotify"); a.answer })
+    }
+
+    @Test fun tasksAndNotes() {
+        assertEquals("task added: order plate", type("task order plate")); type("note gate code is by the door, ask for the site office key when you arrive")
+        type("tasks"); assertEquals("notes", a.sideOpen)
+        val box = a.findViewById<EditText>(R.id.jot)
+        fun put(s: String) { box.setText(s); box.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE); settle() }
+        put("call supplier"); tap("note"); put("6mm plate"); shot("notes-side")
+        assertEquals(listOf(Task(false, "order plate"), Task(false, "call supplier")), Store(app).tasks); assertEquals("6mm plate", Store(app).notes.last())
+        tap("[ ] order plate"); assertTrue(Store(app).tasks[0].done); assertTrue("ticked goes last", texts().indexOf("[x] order plate") > texts().indexOf("[ ] call supplier"))
+        tap("clear ticked"); assertEquals(1, Store(app).tasks.size); tap("undo"); assertEquals(2, Store(app).tasks.size)
+        tap("2. 6mm plate"); assertEquals("6mm plate", box.text.toString()); box.setText("8mm plate"); tap("save"); assertEquals("8mm plate", Store(app).notes[1])
+        target("[ ] call supplier").performLongClick(); settle(); put("call new supplier"); assertEquals("call new supplier", Store(app).tasks[1].text)
+        tap("x"); assertEquals("order plate", Store(app).tasks.single().text)
+        a.useImage(picture()); settle(); settle(); type("tasks"); shot("notes-side-picture")
+    }
+
+    @Test fun boxTransparency() {
+        fun box(): Int { val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); val p = IntArray(2).also { find("favourites", v); a.showFavourites(); find("spotify")!!.getLocationInWindow(it) }; return android.graphics.Color.green(b.getPixel(p[0] + find("spotify")!!.width + 60, p[1])) }
+        a.useImage(picture()); settle(); settle(); val half = box()
+        tap("more"); tap("more"); assertEquals(70, Store(app).transparency); shot("clear70"); assertTrue(box() > half)
+        type("transparency 0"); assertEquals(0, box()); type("transparency 100"); shot("clear100"); assertTrue(box() > half)
+    }
+
+    @Test fun widgetsCanBeAddedArrangedAndRemoved() {
+        val m = shadowOf(android.appwidget.AppWidgetManager.getInstance(app))
+        fun provider(pkg: String, name: String, set: Boolean) = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = ComponentName(pkg, "$pkg.$name"); label = name; minHeight = 110 * app.resources.displayMetrics.density.toInt(); minWidth = 300; initialLayout = R.layout.cover
+            if (set) configure = ComponentName(pkg, "$pkg.Setup")
+            javaClass.getField("providerInfo").set(this, ActivityInfo().apply { packageName = pkg; this.name = "$pkg.$name"; nonLocalizedLabel = name; applicationInfo = app.applicationInfo })
+        }
+        val month = provider("com.samsung.android.calendar", "Month", false); val mail = provider("com.microsoft.office.outlook", "Agenda", false)
+        listOf(month, mail).forEach { m.addInstalledProvidersForProfile(me, it) }
+        // The simulated phone numbers every widget 0, where a real one counts up from 1.
+        fun <T> field(o: Any, n: String) = o.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(o) as T
+        val host = Shadow.extract<org.robolectric.shadows.ShadowAppWidgetHost>(field<Any>(field(a, "widgetSide"), "host"))
+        host.setAppWidgetIdToAllocate(11); type("widgets"); tap("+ widget"); assertTrue("${texts()}", "+ calendar" in texts()); tap("+ calendar"); shot("widgets-choose")
+        tap("month")
+        val ask = shadowOf(a).nextStartedActivityForResult; assertEquals("android.appwidget.action.APPWIDGET_BIND", ask.intent.action)
+        shadowOf(a).receiveResult(ask.intent, android.app.Activity.RESULT_CANCELED, null); settle(); assertEquals(0, Store(app).widgets.size); assertEquals(0, Store(app).pendingWidget)
+        // Stands in for Android's own question, answered with yes.
+        fun allow() { val i = shadowOf(a).nextStartedActivityForResult.intent
+m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it.provider == i.getParcelableExtra("appWidgetProvider", ComponentName::class.java) })
+            shadowOf(a).receiveResult(i, android.app.Activity.RESULT_OK, null); settle() }
+        tap("month"); allow(); assertEquals("${texts()}", 1, Store(app).widgets.size)
+        host.setAppWidgetIdToAllocate(12); tap("+ widget"); tap("+ outlook"); tap("agenda"); allow(); assertEquals(2, Store(app).widgets.size)
+        tap("arrange"); shot("widgets-arrange"); val h = Store(app).widgets[0]; tap("+"); assertEquals(h.height + 30, Store(app).widgets[0].height)
+        tap("down"); assertEquals(h.id, Store(app).widgets[1].id); tap("remove"); assertEquals(h.id, Store(app).widgets.single().id)
+        tap("done"); open(); type("widgets"); assertEquals("kept after a restart", 1, Store(app).widgets.size); assertFalse("widget not available" in texts())
+    }
 
     @Test fun optionsPanel() { tap("options"); shot("options"); tap("app icons"); assertEquals(1, Store(app).icons) }
 

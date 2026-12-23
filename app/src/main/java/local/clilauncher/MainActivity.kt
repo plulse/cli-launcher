@@ -90,6 +90,10 @@ class MainActivity : Activity() {
     private lateinit var picture: ImageView
     private lateinit var lower: LinearLayout
     private val panels = ArrayList<Panel>()
+    private lateinit var sides: Sides
+    private lateinit var notesSide: NotesSide
+    private lateinit var widgetSide: WidgetSide
+    val sideOpen get() = when (sides.open) { null -> null; notesSide -> "notes"; else -> "widgets" }
     private lateinit var desk: LinearLayout
     private lateinit var deskTop: LinearLayout
     private lateinit var deskClock: TextView
@@ -150,8 +154,8 @@ class MainActivity : Activity() {
         reload(first = true)
     }
 
-    override fun onStart() { super.onStart(); foldWatch.addWindowLayoutInfoListener(this, mainExecutor, foldChanged); music.start() }
-    override fun onStop() { super.onStop(); foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop() }
+    override fun onStart() { super.onStart(); foldWatch.addWindowLayoutInfoListener(this, mainExecutor, foldChanged); music.start(); widgetSide.start() }
+    override fun onStop() { super.onStop(); foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop(); widgetSide.stop() }
 
     override fun onDestroy() { apps.unwatch(changes); Shell.forget(); super.onDestroy() }
 
@@ -172,9 +176,9 @@ class MainActivity : Activity() {
     }
 
     /** The home button was pressed while already home. */
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.hasCategory(Intent.CATEGORY_HOME)) { prompt.setText(""); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.hasCategory(Intent.CATEGORY_HOME)) { prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
 
-    private fun back() { if (drawerOpen) { prompt.setText(""); showDrawer(false) } else prompt.setText("") ; hideKeyboard() }
+    private fun back() { if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else prompt.setText("") ; hideKeyboard() }
 
     private fun reload(first: Boolean = false) {
         thread {
@@ -237,7 +241,7 @@ class MainActivity : Activity() {
         }
         appsButton = key("apps") { prompt.setText(""); showDrawer(!drawerOpen) }
         val keys = LinearLayout(this).apply {
-            listOf(appsButton, key("notes") { toggle("notes") { showSaved() } }, key("timer") { toggle("timer") { timers() } }, key("torch") { torch() }, key("options") { toggle("options") { options() } })
+            listOf(appsButton, key("notes") { openSide(notesSide) }, key("timer") { toggle("timer") { timers() } }, key("torch") { torch() }, key("options") { toggle("options") { options() } })
                 .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), if (k.text.length > 5) 1.3f else 1f).apply { if (i > 0) marginStart = dp(6) }) }
         }
         val line = LinearLayout(this).apply {
@@ -255,7 +259,9 @@ class MainActivity : Activity() {
             }
         }
         picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        return FrameLayout(this).apply { setBackgroundColor(Color.BLACK); addView(picture, FrameLayout.LayoutParams(MATCH, MATCH)); addView(all, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        notesSide = NotesSide(this, store); widgetSide = WidgetSide(this, store, apps)
+        sides = Sides(this, all, listOf(notesSide, widgetSide))
+        return FrameLayout(this).apply { setBackgroundColor(Color.BLACK); for (v in listOf(picture, all, sides)) addView(v, FrameLayout.LayoutParams(MATCH, MATCH)) }
     }
 
     private fun key(s: String, tap: () -> Unit) = button(s, tap = tap).apply { background = LayerDrawable(arrayOf(pressable(), outline())); setPadding(0, 0, 0, 0); textSize = 14f; maxLines = 1 }
@@ -320,8 +326,9 @@ class MainActivity : Activity() {
     private fun showBackground() {
         val mode = store.background
         val on = mode != Background.BLACK && Background.exists(this)
-        panels.forEach { it.shade = on }
-        for (v in listOf(lower, drawer, desk)) v.setBackgroundColor(if (on) SHADE else Color.TRANSPARENT)
+        val shade = if (on) Color.argb(255 * (100 - store.transparency) / 100, 0, 0, 0) else Color.TRANSPARENT
+        panels.forEach { it.shade = shade }
+        for (v in listOf(lower, drawer, desk)) v.setBackgroundColor(shade)
         if (!on) { picture.setImageDrawable(null); return }
         picture.colorFilter = Background.filter(mode, store.brightness)
         if (picture.drawable == null) thread {
@@ -343,6 +350,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(code: Int, result: Int, i: Intent?) {
         super.onActivityResult(code, result, i)
         if (code == 4 && result == RESULT_OK) i?.data?.let { useImage(it) }
+        if (code == WidgetSide.BIND || code == WidgetSide.SET_UP) widgetSide.result(code, result)
     }
 
     fun useImage(from: Uri) {
@@ -365,9 +373,14 @@ class MainActivity : Activity() {
             it.addView(text("background", DIM))
             it.addView(choices(*Background.names.mapIndexed { i, n -> Triple(n, mode == i) { setBackground(i); if (store.background == i) options() } }.toTypedArray()))
             if (mode != Background.BLACK) {
+                it.addView(text("picture brightness", DIM))
                 it.addView(choices(Triple("darker", false) { store.brightness -= 10; showBackground(); options() }, Triple("${store.brightness}%", false) {}, Triple("lighter", false) { store.brightness += 10; showBackground(); options() }))
+                it.addView(text("box transparency", DIM))
+                it.addView(choices(Triple("less", false) { store.transparency -= 10; showBackground(); options() }, Triple("${store.transparency}%", false) {}, Triple("more", false) { store.transparency += 10; showBackground(); options() }))
                 it.addView(row("change picture") { pickImage() })
             }
+            it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
+            it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
             it.addView(row("app icons", listOf("off", "colour", "green")[store.icons]) { store.icons = (store.icons + 1) % 3; options() })
             it.addView(row("favourites", "change") { favouritesHelp() })
             it.addView(row("desk mode", if (deskByHand) "on" else "off") { deskByHand = !deskByHand; showDesk(); options() })
@@ -379,20 +392,14 @@ class MainActivity : Activity() {
 
     private fun favouritesHelp() = tell("To add: long press an app in the drawer, or type fav <app>.\nTo move or remove: long press it in favourites, or type unfav <app>.")
 
-    private fun showSaved() = say { o ->
-        val n = store.notes
-        if (n.isEmpty()) o.addView(text("No notes yet.", DIM))
-        n.forEachIndexed { i, t -> o.addView(row("${i + 1}. $t", "delete") { run("note del ${i + 1}") }) }
-        o.addView(row("+ new note") { start("note ") })
-    }
+    private fun openSide(s: Side) { showDrawer(false); if (showing != null) say {}; sides.show(s) }
 
     private fun timers() = say { o ->
         o.addView(choices(*listOf(1, 5, 10, 15, 30).map { m -> Triple("$m", false) { setTimer(m.toDouble()) } }.toTypedArray(), Triple("off", false) { run("timer off") }))
         o.addView(text("minutes, or type timer 45", DIM))
     }
 
-    /** Puts the start of a command in the prompt and opens the keyboard. */
-    private fun start(s: String) { prompt.setText(s); prompt.setSelection(s.length); prompt.requestFocus(); getSystemService(InputMethodManager::class.java).showSoftInput(prompt, 0) }
+    fun showKeyboard(v: View) { v.requestFocus(); getSystemService(InputMethodManager::class.java).showSoftInput(v, 0) }
 
     private fun arrange(x: App) = say { o ->
         fun move(by: Int) {
@@ -416,10 +423,13 @@ class MainActivity : Activity() {
 
     /** Swipe up from the bottom of the home panels opens the drawer. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        // Below the panels is the prompt, where a sideways drag moves the cursor.
+        val top = IntArray(2).also { lower.getLocationInWindow(it) }[1]
+        if (sides.touch(e, e.y < top) { swipeFrom = -1f; super.dispatchTouchEvent(MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }) }) return true
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val p = IntArray(2).also { home.getLocationInWindow(it) }
-                swipeFrom = if (!drawerOpen && !deskOpen && e.y < p[1] + home.height && !home.canScrollVertically(1)) e.y else -1f
+                swipeFrom = if (!drawerOpen && !deskOpen && sides.open == null && e.y < p[1] + home.height && !home.canScrollVertically(1)) e.y else -1f
             }
             MotionEvent.ACTION_UP -> if (swipeFrom >= 0 && swipeFrom - e.y > dp(70)) {
                 swipeFrom = -1f
@@ -434,6 +444,7 @@ class MainActivity : Activity() {
         if (on == drawerOpen) return
         if (on) { drawer.reset(); drawer.refresh(); hits.removeAllViews(); if (showing != null) say {} }
         drawer.visibility = if (on) View.VISIBLE else View.GONE
+        sides.ready = !on
         showDesk()
         appsButton.text = if (on) "close" else "apps"
     }
@@ -519,6 +530,10 @@ class MainActivity : Activity() {
             Cmd.Setup -> setup()
             Cmd.Version -> tell("CLI Launcher ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}, ${BuildConfig.FLAVOR}")
             Cmd.Options -> options()
+            Cmd.Tasks -> openSide(notesSide)
+            Cmd.Widgets -> openSide(widgetSide)
+            is Cmd.NewTask -> { store.tasks += Task(false, c.text); tell("task added: ${c.text}") }
+            is Cmd.Transparency -> { store.transparency = c.percent; showBackground(); tell("boxes ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
             is Cmd.Agenda -> agenda(c.tomorrow)
             Cmd.Reminders -> reminders()
@@ -564,7 +579,7 @@ class MainActivity : Activity() {
     fun openShortcut(x: App, s: ShortcutInfo) { hideKeyboard(); showDrawer(false); tell("opening ${x.label} ${apps.name(s).lowercase()}", DIM); attempt(x.label) { apps.open(s) } }
     fun details(x: App) = attempt("app info") { apps.details(x) }
     fun uninstall(x: App) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${x.pkg}")).putExtra(Intent.EXTRA_USER, x.user)) }
-    private fun hideKeyboard() { prompt.clearFocus(); getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(prompt.windowToken, 0) }
+    fun hideKeyboard() { currentFocus?.clearFocus(); getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(prompt.windowToken, 0) }
 
     private fun torch() {
         val m = getSystemService(CameraManager::class.java)
@@ -741,6 +756,8 @@ class MainActivity : Activity() {
             remind 3pm <what>, reminders
             today, tomorrow
             note <text>, notes, note del 1
+            task <text>, tasks
+            widgets
             call <name or number>
             text <name> <message>
             nav <address>
@@ -754,6 +771,7 @@ class MainActivity : Activity() {
             fav <app>, unfav <app>
             play, pause, next, prev
             background black, green, colour or image
+            transparency 50      boxes over a picture
             desk                 desk mode
             alias <word> = <app>, unalias <word>
             move <app> <folder>

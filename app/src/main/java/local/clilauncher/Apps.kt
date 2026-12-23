@@ -29,6 +29,9 @@ class Apps(private val c: Context, private val store: Store) {
     @Volatile var all: List<App> = emptyList(); private set
     val visible get() = store.hidden.let { h -> all.filter { it.key !in h } }
 
+    /** This user, and the work profile if there is one. */
+    fun profiles() = launcher.profiles
+
     /** Reads every app. Slow enough to run off the main thread. */
     fun load(): List<App> {
         val moved = store.folders

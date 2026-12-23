@@ -4,6 +4,9 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 
+data class Task(val done: Boolean, val text: String)
+data class Widget(val id: Int, val height: Int)
+
 /**
  * Everything the launcher remembers. Only ever add keys here: an older version has to be able
  * to read what a newer one saved, so that undoing an update keeps the user's settings.
@@ -30,6 +33,13 @@ class Store(c: Context) {
     var byFolder get() = p.getBoolean("byFolder", false); set(v) = p.edit().putBoolean("byFolder", v).apply()
     var background get() = p.getInt("background", 0); set(v) = p.edit().putInt("background", v).apply()
     var brightness get() = p.getInt("brightness", 50); set(v) = p.edit().putInt("brightness", v.coerceIn(10, 100)).apply()
+    /** How see-through the boxes over a picture are, from 0 (solid black) to 100 (nothing behind the text). */
+    var transparency get() = p.getInt("transparency", 50); set(v) = p.edit().putInt("transparency", v.coerceIn(0, 100)).apply()
+    var tasks get() = list("tasks").map { Task(it[0] == 'x', it.substring(1)) }; set(v) = save("tasks", v.map { (if (it.done) "x" else "-") + it.text })
+    /** Top to bottom, as "id|height in dp" */
+    var widgets get() = list("widgets").map { Widget(it.substringBefore('|').toInt(), it.substringAfter('|').toInt()) }; set(v) = save("widgets", v.map { "${it.id}|${it.height}" })
+    /** A widget part way through being added, or 0. */
+    var pendingWidget get() = p.getInt("pendingWidget", 0); set(v) = p.edit().putInt("pendingWidget", v).apply()
     /** id to "milliseconds|what" */
     var reminders get() = map("reminders"); set(v) = save("reminders", v)
     /** When the timer ends, in wall clock milliseconds. 0 is off. */

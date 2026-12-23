@@ -87,6 +87,10 @@ sealed interface Cmd {
     data object Version : Cmd
     data object TimerOff : Cmd
     data object Desk : Cmd
+    data object Tasks : Cmd
+    data object Widgets : Cmd
+    data class NewTask(val text: String) : Cmd
+    data class Transparency(val percent: Int) : Cmd
     data object Options : Cmd
     data object Reminders : Cmd
     data class Agenda(val tomorrow: Boolean) : Cmd
@@ -117,6 +121,7 @@ sealed interface Cmd {
 
     companion object {
         const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like"
+        const val CLEAR = "transparency 0 to 100"
         const val ALARM = "alarm 6:30, or alarm 6pm"
         const val REMIND = "remind 3pm <what>, remind tomorrow 9am <what>, or remind 20m <what>"
 
@@ -135,6 +140,10 @@ sealed interface Cmd {
                 "setup" -> return Setup
                 "version" -> return Version
                 "desk" -> return Desk
+                "tasks" -> return Tasks
+                "widgets" -> return Widgets
+                "task" -> return Usage("task <text>, or tasks to see them")
+                "transparency" -> return Usage(CLEAR)
                 "options" -> return Options
                 "play", "pause", "next", "prev" -> return Media(word)
                 "background" -> return Options
@@ -163,6 +172,8 @@ sealed interface Cmd {
                     if (!rest.startsWith("del ")) return Note(rest)
                     return rest.substring(4).trim().toIntOrNull()?.let { NoteDelete(it) } ?: Note(rest)
                 }
+                "task" -> return NewTask(rest)
+                "transparency" -> return rest.removeSuffix("%").trim().toIntOrNull()?.takeIf { it in 0..100 }?.let { Transparency(it) } ?: Usage(CLEAR)
                 "call" -> return Call(rest)
                 "web" -> return Web(rest)
                 "hide" -> return Hide(rest)

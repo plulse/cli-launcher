@@ -21,7 +21,6 @@ const val DIM = 0xFF00962D.toInt()
 const val DARK = 0xFF005F1E.toInt()
 const val HI = 0xFFC8FFD5.toInt()
 const val WARN = 0xFFE6FF4D.toInt()
-const val SHADE = 0xCC000000.toInt()
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -65,7 +64,7 @@ class Panel(c: Context, private val title: String) : LinearLayout(c) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DIM; typeface = c.hack; textSize = 14 * c.resources.displayMetrics.scaledDensity }
     private val fill = Paint().apply { color = Color.TRANSPARENT }
     /** Darkens what is behind the panel, so text stays readable over a picture. */
-    var shade = false; set(v) { field = v; fill.color = if (v) SHADE else Color.TRANSPARENT; invalidate() }
+    var shade = Color.TRANSPARENT; set(v) { field = v; fill.color = v; invalidate() }
 
     init {
         orientation = VERTICAL; setWillNotDraw(false)
@@ -81,7 +80,7 @@ class Panel(c: Context, private val title: String) : LinearLayout(c) {
         val r = width - h
         val b = height - h
         g.drawRect(h, y, r, b, fill)
-        if (shade) g.drawRect(from, 0f, to, y, fill)
+        g.drawRect(from, 0f, to, y, fill)
         g.drawLines(floatArrayOf(from, y, h, y, h, y, h, b, h, b, r, b, r, b, r, y, r, y, to, y), edge)
         g.drawText(title, x, ink.textSize * .95f, ink)
     }

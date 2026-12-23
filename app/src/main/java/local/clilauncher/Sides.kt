@@ -1,0 +1,357 @@
+package local.clilauncher
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.app.ActivityOptions
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.drawable.LayerDrawable
+import android.os.Build
+import android.os.Bundle
+import android.text.InputType
+import android.util.SizeF
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.inputmethod.EditorInfo
+import android.widget.AbsListView
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import kotlin.math.abs
+
+/** A solid panel that slides in over the home screen. */
+@SuppressLint("ViewConstructor")
+open class Side(protected val a: MainActivity, val fromLeft: Boolean) : LinearLayout(a) {
+    private val edge = Paint().apply { color = DARK }
+
+    init {
+        orientation = VERTICAL; visibility = GONE; setWillNotDraw(false); isClickable = true
+        isFocusableInTouchMode = true // so that its text box does not take focus by itself
+        setOnApplyWindowInsetsListener { v, i ->
+            val s = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
+            v.setPadding((if (fromLeft) s.left else 0) + a.dp(14), s.top + a.dp(8), (if (fromLeft) 0 else s.right) + a.dp(14), s.bottom + a.dp(12))
+            WindowInsets.CONSUMED
+        }
+    }
+
+    open fun refresh() {}
+    open fun closed() {}
+
+    override fun onDraw(g: Canvas) {
+        g.drawColor(Color.BLACK)
+        val w = a.dp(1).toFloat()
+        if (fromLeft) g.drawRect(width - w, 0f, width.toFloat(), height.toFloat(), edge) else g.drawRect(0f, 0f, w, height.toFloat(), edge)
+    }
+}
+
+/** Opens and closes the two side panels, and follows the finger while one is pulled. */
+@SuppressLint("ViewConstructor")
+class Sides(private val a: MainActivity, private val under: View, private val all: List<Side>) : FrameLayout(a) {
+    private val dim = View(a).apply { setBackgroundColor(Color.BLACK); alpha = 0f; visibility = GONE; contentDescription = "close"; setOnClickListener { show(null) } }
+    private val handles = all.map { View(a).apply { setBackgroundColor(DARK) } }
+    /** The open panel, or null. */
+    var open: Side? = null; private set
+    /** Off while the drawer is open, which has its own swipes and needs the back gesture. */
+    var ready = true; set(v) { field = v; edges() }
+
+    private var x = 0f
+    private var y = 0f
+    private var watching = false
+    private var pulled: Side? = null
+    private var speed: VelocityTracker? = null
+
+    init {
+        all.forEachIndexed { i, s -> addView(handles[i], LayoutParams(a.dp(2), a.dp(EDGE), Gravity.CENTER_VERTICAL or if (s.fromLeft) Gravity.START else Gravity.END)) }
+        addView(dim, LayoutParams(MATCH, MATCH))
+        all.forEach { addView(it, LayoutParams(0, MATCH, if (it.fromLeft) Gravity.START else Gravity.END)) }
+        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> edges() }
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        all.forEach { it.layoutParams.width = MeasureSpec.getSize(w) * 88 / 100 }
+        super.onMeasure(w, h)
+    }
+
+    /** Android normally takes swipes from the edge as "back". It lets an app keep 200dp of each edge, which the lines mark. */
+    private fun edges() {
+        val on = ready && open == null
+        handles.forEach { it.visibility = if (on) VISIBLE else GONE }
+        val t = (height - a.dp(EDGE)) / 2
+        systemGestureExclusionRects = if (on && width > 0) listOf(Rect(0, t, a.dp(40), t + a.dp(EDGE)), Rect(width - a.dp(40), t, width, t + a.dp(EDGE))) else emptyList()
+    }
+
+    private fun away(s: Side) = (if (s.fromLeft) -1f else 1f) * s.layoutParams.width.coerceAtLeast(1)
+    private fun ready(s: Side) { if (s.visibility != VISIBLE) { s.refresh(); s.translationX = away(s); s.visibility = VISIBLE; dim.visibility = VISIBLE } }
+    private fun place(s: Side, at: Float) { s.translationX = at; dim.alpha = .7f * (1 - abs(at / away(s))) }
+
+    fun show(s: Side?) {
+        val old = open
+        open = s; edges()
+        under.importantForAccessibility = if (s == null) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        for (p in all) if (p === s) { ready(p); slide(p, 0f) } else if (p.visibility == VISIBLE) slide(p, away(p))
+        if (s != old) { a.hideKeyboard(); old?.closed() }
+    }
+
+    private fun slide(s: Side, to: Float) {
+        fun done() { place(s, to); if (to != 0f && open !== s) { s.visibility = GONE; if (open == null) dim.visibility = GONE } }
+        s.animate().cancel()
+        if (!ValueAnimator.areAnimatorsEnabled() || s.translationX == to) { done(); return }
+        s.animate().translationX(to).setDuration(160).setUpdateListener { place(s, s.translationX) }.withEndAction { done() }.start()
+    }
+
+    /** True once a sideways pull has begun, after which the views below must not see the touch. [cancel] tells them it is over. */
+    fun touch(e: MotionEvent, canOpen: Boolean, cancel: () -> Unit): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { x = e.x; y = e.y; pulled = null; watching = open != null || ready && canOpen; speed?.recycle(); speed = VelocityTracker.obtain().apply { addMovement(e) } }
+            MotionEvent.ACTION_MOVE -> {
+                speed?.addMovement(e)
+                val dx = e.x - x; val dy = abs(e.y - y)
+                if (pulled == null && watching) {
+                    if (dy > a.dp(16) && dy > abs(dx)) watching = false
+                    else if (abs(dx) > a.dp(16) && abs(dx) > dy * 1.5f) {
+                        watching = false
+                        val s = open ?: all.first { it.fromLeft == dx > 0 }
+                        if (open != null && s.fromLeft == dx > 0) return false // already fully open that way
+                        cancel(); s.animate().cancel(); ready(s); pulled = s; x = e.x
+                    }
+                }
+                pulled?.let { s -> val start = if (open === s) 0f else away(s); val to = start + e.x - x; place(s, if (s.fromLeft) to.coerceIn(away(s), 0f) else to.coerceIn(0f, away(s))) }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                watching = false
+                val s = pulled ?: return false
+                pulled = null
+                speed?.addMovement(e); speed?.computeCurrentVelocity(1000)
+                val v = (speed?.xVelocity ?: 0f) * if (s.fromLeft) 1 else -1
+                val fast = a.dp(400)
+                val want = if (e.actionMasked == MotionEvent.ACTION_CANCEL) open === s else if (abs(v) > fast) v > 0 else abs(s.translationX) < abs(away(s)) / 2
+                show(if (want) s else null)
+                return true
+            }
+        }
+        return pulled != null
+    }
+
+    private companion object { const val EDGE = 200 }
+}
+
+/** Tasks to tick off, then notes. */
+@SuppressLint("ViewConstructor")
+class NotesSide(a: MainActivity, private val store: Store) : Side(a, true) {
+    private val list = a.column()
+    private val box = EditText(a).apply {
+        id = R.id.jot; typeface = a.hack; setTextColor(FG); setHintTextColor(DIM); textSize = 16f; background = null; minHeight = a.dp(48); maxLines = 4
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+        setHorizontallyScrolling(false)
+        setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) add(); true }
+    }
+    private val kinds = LinearLayout(a)
+    private var asNote = false
+    /** The note or task being changed: whether it is a note, and its place in the list. */
+    private var editing: Pair<Boolean, Int>? = null
+    private var undo: Pair<String, () -> Unit>? = null
+
+    init {
+        addView(ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(list) }, LayoutParams(MATCH, 0, 1f))
+        addView(a.line())
+        addView(LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; addView(a.text("> ")); addView(box, LayoutParams(0, WRAP, 1f)) })
+        addView(kinds)
+    }
+
+    override fun closed() { undo = null; editing = null; box.setText("") }
+
+    private fun add() {
+        val s = box.text.toString().replace(Regex("\\s+"), " ").trim()
+        val e = editing
+        editing = null; undo = null; box.setText("")
+        if (s.isNotEmpty()) {
+            if (e == null) { if (asNote) store.notes += s else store.tasks += Task(false, s) }
+            else if (e.first) store.notes = store.notes.mapIndexed { i, n -> if (i == e.second) s else n }
+            else store.tasks = store.tasks.mapIndexed { i, t -> if (i == e.second) Task(t.done, s) else t }
+        }
+        refresh()
+    }
+
+    private fun edit(note: Boolean, i: Int, s: String) { editing = note to i; undo = null; box.setText(s); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
+
+    /** Forgets any edit too, because the places in the list have moved. */
+    private fun remove(what: String, change: () -> Unit) {
+        val t = store.tasks; val n = store.notes
+        change(); if (editing != null) { editing = null; box.setText("") }
+        undo = what to { store.tasks = t; store.notes = n; undo = null; refresh() }
+        refresh()
+    }
+
+    /** Wraps instead of cutting off, since a note is worth reading in full. */
+    private fun line(mark: String, s: String, colour: Int, tap: () -> Unit, change: (() -> Unit)?, delete: () -> Unit) = LinearLayout(a).apply {
+        addView(a.text("$mark$s", colour).apply {
+            gravity = Gravity.CENTER_VERTICAL; minHeight = a.dp(44); setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8)); background = pressable()
+            setOnClickListener { tap() }; if (change != null) setOnLongClickListener { change(); true }
+        }, LayoutParams(0, WRAP, 1f))
+        addView(a.button("x") { delete() }.apply { setTextColor(DIM); contentDescription = "delete $s"; minWidth = a.dp(44) })
+    }
+
+    override fun refresh() {
+        list.removeAllViews(); kinds.removeAllViews()
+        val tasks = store.tasks; val notes = store.notes
+        undo?.let { (s, f) -> list.addView(a.row(s, "undo") { f() }) }
+        list.addView(a.text("tasks", DIM))
+        if (tasks.isEmpty()) list.addView(a.text("Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
+        tasks.withIndex().sortedBy { it.value.done }.forEach { (i, t) ->
+            list.addView(line(if (t.done) "[x] " else "[ ] ", t.text, if (t.done) DIM else FG, { editing = null; undo = null; store.tasks = store.tasks.mapIndexed { k, o -> if (k == i) Task(!o.done, o.text) else o }; refresh() }, { edit(false, i, t.text) }) {
+                remove("deleted task") { store.tasks = store.tasks.filterIndexed { k, _ -> k != i } }
+            })
+        }
+        if (tasks.any { it.done }) list.addView(a.row("clear ticked") { remove("cleared ticked tasks") { store.tasks = store.tasks.filter { !it.done } } })
+        list.addView(a.line()); list.addView(a.text("notes", DIM).apply { setPadding(0, a.dp(6), 0, 0) })
+        if (notes.isEmpty()) list.addView(a.text("No notes yet.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
+        notes.forEachIndexed { i, n -> list.addView(line("${i + 1}. ", n, FG, { edit(true, i, n) }, null) { remove("deleted note") { store.notes = store.notes.filterIndexed { k, _ -> k != i } } }) }
+
+        val e = editing
+        box.hint = if (e != null) "change it" else if (asNote) "new note" else "new task"
+        val keys = if (e != null) listOf(a.button("save") { add() }, a.button("cancel") { editing = null; box.setText(""); refresh() })
+            else listOf(a.button("task", !asNote) { asNote = false; refresh() }, a.button("note", asNote) { asNote = true; refresh() }, a.button("add") { add() })
+        keys.forEach { kinds.addView(it.apply { if (!isSelected) background = LayerDrawable(arrayOf(pressable(), a.outline())) }, LayoutParams(0, a.dp(44), 1f).apply { if (kinds.childCount > 0) marginStart = a.dp(6) }) }
+    }
+}
+
+/** Other apps' widgets, one under another. */
+@SuppressLint("ViewConstructor")
+class WidgetSide(a: MainActivity, private val store: Store, private val apps: Apps) : Side(a, false) {
+    private val manager = AppWidgetManager.getInstance(a)
+    private val host = AppWidgetHost(a, 1)
+    private val views = HashMap<Int, AppWidgetHostView>()
+    private val list = a.column()
+    private val keys = LinearLayout(a)
+    private var editing = false
+    private var choosing = false
+    private var group: String? = null
+
+    /** A list inside a widget scrolls when it is touched. Anywhere else scrolls the panel. */
+    private val scroll = object : ScrollView(a) {
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+            if (e.actionMasked == MotionEvent.ACTION_DOWN && inner(this, e.rawX.toInt(), e.rawY.toInt())) requestDisallowInterceptTouchEvent(true)
+            return super.onInterceptTouchEvent(e)
+        }
+        private fun inner(g: ViewGroup, x: Int, y: Int): Boolean = (0 until g.childCount).any { i ->
+            val v = g.getChildAt(i); val r = Rect()
+            v.isShown && v.getGlobalVisibleRect(r) && r.contains(x, y) && (v is AbsListView && (v.canScrollVertically(1) || v.canScrollVertically(-1)) || v is ViewGroup && inner(v, x, y))
+        }
+    }
+
+    init {
+        addView(scroll.apply { isVerticalScrollBarEnabled = false; addView(list) }, LayoutParams(MATCH, 0, 1f))
+        addView(a.line()); addView(keys.apply { setPadding(0, a.dp(8), 0, 0) })
+        // An add that was never finished leaves an unused widget behind.
+        val used = store.widgets.map { it.id } + store.pendingWidget
+        runCatching { host.appWidgetIds.filter { it !in used }.forEach { host.deleteAppWidgetId(it) } }
+    }
+
+    fun start() { runCatching { host.startListening() } }
+    fun stop() { runCatching { host.stopListening() } }
+    override fun closed() { editing = false; choosing = false; group = null }
+    /** The back gesture leaves the list of widgets first. */
+    fun back(): Boolean { if (!choosing) return false; choosing = false; group = null; refresh(); return true }
+
+    override fun refresh() {
+        list.removeAllViews(); keys.removeAllViews()
+        if (choosing) choices() else {
+            val l = store.widgets
+            if (l.isEmpty()) list.addView(a.text("No widgets yet. Tap + widget to add one.", DIM))
+            l.forEachIndexed { i, w -> show(i, w) }
+        }
+        val b = if (choosing) listOf(a.button("cancel") { back() }) else listOf(a.button("+ widget") { choosing = true; refresh(); scroll.scrollTo(0, 0) }) +
+            if (store.widgets.isEmpty()) emptyList() else listOf(a.button(if (editing) "done" else "arrange", editing) { editing = !editing; refresh() })
+        b.forEach { keys.addView(it.apply { if (!isSelected) background = LayerDrawable(arrayOf(pressable(), a.outline())) }, LayoutParams(0, a.dp(44), 1f).apply { if (keys.childCount > 0) marginStart = a.dp(6) }) }
+    }
+
+    private fun show(i: Int, w: Widget) {
+        val info = manager.getAppWidgetInfo(w.id)
+        if (info == null) list.addView(a.row("widget not available", "remove") { remove(w) })
+        else {
+            val v = views.getOrPut(w.id) { host.createView(a, w.id, info) }
+            (v.parent as? ViewGroup)?.removeView(v)
+            list.addView(v, LayoutParams(MATCH, a.dp(w.height)).apply { bottomMargin = a.dp(8) })
+            val wide = (a.resources.displayMetrics.widthPixels * .88f / a.resources.displayMetrics.density) - 28
+            v.updateAppWidgetSize(Bundle(), listOf(SizeF(wide, w.height.toFloat())))
+        }
+        if (!editing) return
+        fun change(f: (MutableList<Widget>) -> Unit) { store.widgets = store.widgets.toMutableList().also(f); refresh() }
+        list.addView(LinearLayout(a).apply {
+            fun key(s: String, name: String, f: () -> Unit) = addView(a.button(s) { f() }.apply { contentDescription = name; setPadding(0, 0, 0, 0) }, LayoutParams(0, WRAP, 1f))
+            key("up", "move up") { change { if (i > 0) it.add(i - 1, it.removeAt(i)) } }
+            key("down", "move down") { change { if (i < it.size - 1) it.add(i + 1, it.removeAt(i)) } }
+            key("-", "shorter") { change { it[i] = Widget(w.id, (w.height - 30).coerceAtLeast(MIN)) } }
+            key("+", "taller") { change { it[i] = Widget(w.id, (w.height + 30).coerceAtMost(MAX)) } }
+            key("remove", "remove") { remove(w) }
+        })
+        list.addView(a.line().apply { (layoutParams as LayoutParams).bottomMargin = a.dp(8) })
+    }
+
+    private fun remove(w: Widget) { store.widgets = store.widgets.filter { it.id != w.id }; views.remove(w.id); host.deleteAppWidgetId(w.id); refresh() }
+
+    private fun choices() {
+        list.addView(a.text("choose an app", DIM))
+        val pm = a.packageManager
+        val found = apps.profiles().flatMap { u -> runCatching { manager.getInstalledProvidersForProfile(u) }.getOrDefault(emptyList()) }.filter { it.provider.packageName != a.packageName }
+        if (found.isEmpty()) list.addView(a.text("No app on this phone offers a widget."))
+        found.groupBy { p -> apps.byPackage(p.provider.packageName, p.profile)?.label ?: CoverWidget.label(a, p.provider.packageName) }.toSortedMap().forEach { (name, l) ->
+            val on = group == name
+            list.addView(a.row((if (on) "- " else "+ ") + name, "${l.size}") { group = if (on) null else name; refresh() })
+            if (on) l.forEach { p -> list.addView(a.row(p.loadLabel(pm).lowercase(), indent = 32) { add(p) }) }
+        }
+    }
+
+    // ---- adding: Android asks once for permission, then the widget may have settings of its own
+
+    private fun add(p: AppWidgetProviderInfo) {
+        forget()
+        val id = host.allocateAppWidgetId()
+        store.pendingWidget = id
+        if (manager.bindAppWidgetIdIfAllowed(id, p.profile, p.provider, null)) { bound(); return }
+        val i = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, p.provider).putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, p.profile)
+        @Suppress("DEPRECATION")
+        try { a.startActivityForResult(i, BIND) } catch (e: Exception) { failed() }
+    }
+
+    fun result(code: Int, result: Int) { if (result != Activity.RESULT_OK) { forget(); refresh() } else if (code == BIND) bound() else keep() }
+
+    private fun bound() {
+        val id = store.pendingWidget
+        val info = manager.getAppWidgetInfo(id)
+        if (info == null) { failed(); return }
+        val skip = info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL != 0
+        if (info.configure == null || skip) { keep(); return }
+        val o = if (Build.VERSION.SDK_INT < 34) null else ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED).toBundle()
+        try { host.startAppWidgetConfigureActivityForResult(a, id, 0, SET_UP, o) } catch (e: Exception) { keep() }
+    }
+
+    private fun keep() {
+        val id = store.pendingWidget
+        val info = manager.getAppWidgetInfo(id)
+        if (info == null) { failed(); return }
+        store.widgets += Widget(id, (info.minHeight / a.resources.displayMetrics.density).toInt().coerceIn(MIN, MAX))
+        store.pendingWidget = 0; closed(); refresh()
+    }
+
+    private fun forget() { store.pendingWidget.let { if (it != 0) host.deleteAppWidgetId(it) }; store.pendingWidget = 0 }
+    private fun failed() { forget(); refresh(); list.addView(a.text("That widget could not be added.", WARN), 0) }
+
+    companion object { const val BIND = 5; const val SET_UP = 6; private const val MIN = 60; private const val MAX = 600 }
+}

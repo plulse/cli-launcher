@@ -33,6 +33,8 @@ class LogicTest {
         assertEquals(Cmd.Background("colour"), Cmd.parse("background color"))
         assertEquals(Cmd.Favourite("my files", false), Cmd.parse("unfav my files"))
         assertEquals(Cmd.Media("next"), Cmd.parse("next"))
+        assertEquals(Cmd.Transparency(60), Cmd.parse("transparency 60%")); assertTrue(Cmd.parse("transparency 101") is Cmd.Usage)
+        assertEquals(Cmd.NewTask("order plate"), Cmd.parse("task order plate"))
         assertEquals(Cmd.Open("play store"), Cmd.parse("play store"))
     }
 
