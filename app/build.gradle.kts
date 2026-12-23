@@ -25,7 +25,7 @@ android {
         versionCode = code
         versionName = name
     }
-    buildFeatures { buildConfig = true }
+    buildFeatures { buildConfig = true; aidl = true }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {
             storeFile = rootProject.file(signing.getProperty("file"))
@@ -57,6 +57,8 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    implementation("dev.rikka.shizuku:api:13.1.5") // wifi, bluetooth, data and kill
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("androidx.window:window-java:1.5.1") // tells us about the fold
     implementation("androidx.core:core:1.17.0")
     testImplementation("junit:junit:4.13.2")

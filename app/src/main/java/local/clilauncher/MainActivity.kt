@@ -1,12 +1,12 @@
 package local.clilauncher
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.SearchManager
 import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -19,12 +19,14 @@ import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.LayerDrawable
 import android.net.Uri
+import android.os.Environment
 import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
@@ -52,6 +54,12 @@ import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowLayoutInfo
 import java.text.SimpleDateFormat
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -77,7 +85,7 @@ class MainActivity : Activity() {
     private val history = ArrayList<String>()
     private var at = 0
     private var torch = false
-    private var callAfterPermission: String? = null
+    private var afterPermission: (() -> Unit)? = null
     private var swipeFrom = -1f
     private lateinit var picture: ImageView
     private lateinit var lower: LinearLayout
@@ -137,7 +145,7 @@ class MainActivity : Activity() {
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         apps.watch(changes)
         showBackground()
-        Timer.schedule(this)
+        Timer.schedule(this); Reminders.schedule(this)
         say { it.addView(text("Loading apps...", DIM)) }
         reload(first = true)
     }
@@ -145,7 +153,7 @@ class MainActivity : Activity() {
     override fun onStart() { super.onStart(); foldWatch.addWindowLayoutInfoListener(this, mainExecutor, foldChanged); music.start() }
     override fun onStop() { super.onStop(); foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop() }
 
-    override fun onDestroy() { apps.unwatch(changes); super.onDestroy() }
+    override fun onDestroy() { apps.unwatch(changes); Shell.forget(); super.onDestroy() }
 
     override fun onResume() {
         super.onResume()
@@ -403,7 +411,7 @@ class MainActivity : Activity() {
     private fun setTimer(minutes: Double) {
         Timer.set(this, System.currentTimeMillis() + (minutes * 60_000).toLong()); tickNow()
         tell("timer set for ${"%.2f".format(Locale.ROOT, minutes).trimEnd('0').trimEnd('.')} min")
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        askToNotify()
     }
 
     /** Swipe up from the bottom of the home panels opens the drawer. */
@@ -474,7 +482,7 @@ class MainActivity : Activity() {
         hits.removeAllViews()
         if (s.isBlank()) return
         // Only mark an app as what Enter will open when that is true.
-        val opens = Cmd.parse(s) is Cmd.Open
+        val opens = understand(s) is Cmd.Open
         val cut = if (opens) apps.findShortcut(s) else null
         if (cut != null) hits.addView(row(cut.first.label + " " + apps.name(cut.second).lowercase(), "enter", true) { finish { openShortcut(cut.first, cut.second) } })
         apps.find(s).take(3).forEachIndexed { i, x -> val first = i == 0 && opens && cut == null; hits.addView(row(x.label, if (first) "enter" else "", first) { open(x) }) }
@@ -498,7 +506,7 @@ class MainActivity : Activity() {
     val answer: String get() = (0 until out.childCount).mapNotNull { (out.getChildAt(it) as? TextView)?.text }.joinToString("\n")
 
     fun run(q: String, inDrawer: Boolean = false) {
-        val c = Cmd.parse(q)
+        val c = understand(q)
         if (inDrawer && c !is Cmd.Apps && c !is Cmd.Icons) showDrawer(false)
         when (c) {
             Cmd.Help -> tell(HELP)
@@ -511,6 +519,16 @@ class MainActivity : Activity() {
             Cmd.Setup -> setup()
             Cmd.Version -> tell("CLI Launcher ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}, ${BuildConfig.FLAVOR}")
             Cmd.Options -> options()
+            is Cmd.Say -> tell(c.text)
+            is Cmd.Agenda -> agenda(c.tomorrow)
+            Cmd.Reminders -> reminders()
+            is Cmd.Remind -> remind(c.what)
+            is Cmd.Alarm -> alarm(c.time)
+            is Cmd.Text -> person(c.who, "text ${c.who} ${c.message}") { start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", c.message)) }
+            is Cmd.Navigate -> if (!start(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(c.place))), quiet = true)) start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(c.place))))
+            is Cmd.Find -> findFile(c.file)
+            is Cmd.Switch -> switch(c.what, c.on)
+            is Cmd.Kill -> withApp(c.app) { kill(it) }
             Cmd.Desk -> { deskByHand = !deskByHand; showDesk(); tell(if (deskByHand) "desk mode on" else "desk mode off") }
             is Cmd.Media -> { music.press(when (c.key) { "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE; else -> KeyEvent.KEYCODE_MEDIA_PLAY }); tell("music: ${c.key}", DIM) }
             is Cmd.Background -> if (c.mode == "image") pickImage() else { tell("background ${c.mode}"); setBackground(Background.names.indexOf(c.mode)) }
@@ -519,7 +537,7 @@ class MainActivity : Activity() {
             is Cmd.Timer -> setTimer(c.minutes)
             is Cmd.Note -> { store.notes = store.notes + c.text; tell("saved: ${c.text}") }
             is Cmd.NoteDelete -> store.notes.let { n -> if (c.number in 1..n.size) { store.notes = n.filterIndexed { i, _ -> i != c.number - 1 }; tell("deleted: ${n[c.number - 1]}") } else tell("There is no note ${c.number}.", WARN) }
-            is Cmd.Call -> call(c.who)
+            is Cmd.Call -> person(c.who, "call ${c.who}") { start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))) }
             is Cmd.Web -> if (!start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, c.query), quiet = true)) start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(c.query))))
             is Cmd.Alias -> withApp(c.app) { store.aliases = store.aliases + (c.word to it.key); tell("${c.word} now finds ${it.label}") }
             is Cmd.Unalias -> if (c.word in store.aliases) { store.aliases = store.aliases - c.word; tell("removed ${c.word}") } else tell("There is no alias ${c.word}.", WARN)
@@ -530,6 +548,9 @@ class MainActivity : Activity() {
             is Cmd.Open -> apps.findShortcut(c.query)?.let { openShortcut(it.first, it.second) } ?: withApp(c.query) { open(it) }
         }
     }
+
+    /** An app's full name wins over a command, so "find my device" opens the app if there is one called that. */
+    private fun understand(q: String) = Cmd.parse(q).let { c -> if (c !is Cmd.Open && ' ' in q.trim() && apps.all.any { it.label == q.trim().lowercase() }) Cmd.Open(q.trim()) else c }
 
     private fun withApp(q: String, f: (App) -> Unit) { apps.find(q).firstOrNull()?.let(f) ?: tell("Not found: $q. Try help.", WARN) }
     private fun tickNow() { main.removeCallbacks(tick); tick.run() }
@@ -553,11 +574,15 @@ class MainActivity : Activity() {
         } catch (e: Exception) { tell("The torch is not available right now.", WARN) }
     }
 
-    /** Fills in the number and leaves pressing call to the user. */
-    @SuppressLint("Range")
-    private fun call(who: String) {
-        if (who.matches(Regex("[+\\d\\s()*#-]+"))) { start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", who, null))); return }
-        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) != PackageManager.PERMISSION_GRANTED) { callAfterPermission = who; requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), 2); return }
+    private fun allowed(p: String, again: String): Boolean {
+        if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true
+        afterPermission = { run(again) }; requestPermissions(arrayOf(p), 2); return false
+    }
+
+    /** Finds a number and hands it on. The dialler or message app opens filled in, and pressing send or call is left to the user. */
+    private fun person(who: String, command: String, use: (String) -> Unit) {
+        if (who.matches(Regex("[+\\d\\s()*#-]+"))) { use(who); return }
+        if (!allowed(Manifest.permission.READ_CONTACTS, command)) return
         val uri = Uri.withAppendedPath(ContactsContract.CommonDataKinds.Phone.CONTENT_FILTER_URI, Uri.encode(who))
         val found = LinkedHashMap<String, String>()
         runCatching {
@@ -567,16 +592,120 @@ class MainActivity : Activity() {
         }
         when (found.size) {
             0 -> tell("No contact matches $who.", WARN)
-            1 -> start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", found.keys.first(), null)))
-            else -> say { o -> found.forEach { (n, name) -> o.addView(row(name.lowercase(), n) { start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", n, null))) }) } }
+            1 -> { tell("${found.values.first().lowercase()} ${found.keys.first()}", DIM); use(found.keys.first()) }
+            else -> say { o -> found.forEach { (n, name) -> o.addView(row(name.lowercase(), n) { use(n) }) } }
+        }
+    }
+
+    private fun agenda(tomorrow: Boolean) {
+        val word = if (tomorrow) "tomorrow" else "today"
+        if (!allowed(Manifest.permission.READ_CALENDAR, word)) return
+        val day = LocalDate.now().plusDays(if (tomorrow) 1 else 0)
+        val zone = ZoneId.systemDefault()
+        val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        val julian = day.toEpochDay() + 2440588
+        val i = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from); ContentUris.appendId(it, to) }.build()
+        val found = ArrayList<Triple<Long, String, Uri>>()
+        runCatching {
+            // All-day events are stored in UTC, so they are matched by day number and not by time.
+            contentResolver.query(i, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.START_DAY, CalendarContract.Instances.END_DAY),
+                "${CalendarContract.Instances.VISIBLE} = 1", null, null)?.use {
+                while (it.moveToNext()) {
+                    val whole = it.getInt(3) != 0
+                    if (whole && julian !in it.getLong(4)..it.getLong(5)) continue
+                    found += Triple(if (whole) -1 else it.getLong(2), it.getString(1).orEmpty().ifBlank { "(no title)" }, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, it.getLong(0)))
+                }
+            }
+        }.onFailure { tell("The calendar could not be read.", WARN); return }
+        if (found.isEmpty()) { tell("Nothing on $word."); return }
+        say { o ->
+            o.addView(text(word, DIM))
+            found.sortedBy { it.first }.forEach { (at, name, uri) ->
+                o.addView(row((if (at < 0) "all day" else at.coerceAtLeast(from).let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }) + " " + name) { start(Intent(Intent.ACTION_VIEW, uri)) })
+            }
+        }
+    }
+
+    private fun alarm(s: String) {
+        val t = When.read(s, LocalDateTime.now())
+        if (t == null || t.second.isNotEmpty()) { tell("Use: ${Cmd.ALARM}", WARN); return }
+        val i = Intent(AlarmClock.ACTION_SET_ALARM).putExtra(AlarmClock.EXTRA_HOUR, t.first.hour).putExtra(AlarmClock.EXTRA_MINUTES, t.first.minute).putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+        if (start(i)) tell("alarm sent to the clock app for ${"%02d:%02d".format(t.first.hour, t.first.minute)}")
+    }
+
+    private fun remind(s: String) {
+        val t = When.read(s, LocalDateTime.now())
+        if (t == null || t.second.isBlank()) { tell("Use: ${Cmd.REMIND}", WARN); return }
+        Reminders.add(this, t.first.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), t.second)
+        tell("${stamp(t.first)}: ${t.second}")
+        askToNotify()
+    }
+
+    private fun stamp(t: LocalDateTime) = t.format(DateTimeFormatter.ofPattern("EEE HH:mm")).lowercase()
+
+    private fun reminders(): Unit = say { o ->
+        val l = Reminders.all(this)
+        if (l.isEmpty()) o.addView(text("No reminders. Type remind 3pm <what>.", DIM))
+        l.forEach { r -> o.addView(row(stamp(LocalDateTime.ofInstant(Instant.ofEpochMilli(r.at), ZoneId.systemDefault())) + " " + r.what, "delete") { Reminders.remove(this, r.id); reminders() }) }
+    }
+
+    private fun askToNotify() { if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
+
+    private fun findFile(q: String) {
+        if (!Environment.isExternalStorageManager(Environment.getExternalStorageDirectory())) {
+            say {
+                it.addView(text("Finding files needs All files access.", WARN))
+                it.addView(row("tap to allow") { if (!start(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")), quiet = true)) start(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) })
+            }
+            return
+        }
+        tell("Looking for $q...", DIM)
+        thread {
+            val base = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
+            val like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            val found = ArrayList<Triple<File, String?, Uri>>()
+            val ok = runCatching {
+                contentResolver.query(base, arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA, MediaStore.Files.FileColumns.MIME_TYPE),
+                    "${MediaStore.Files.FileColumns.DISPLAY_NAME} LIKE ? ESCAPE '\\'", arrayOf(like), "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC")?.use {
+                    while (it.moveToNext() && found.size < 20) { val f = File(it.getString(1) ?: continue); if (f.isFile) found += Triple(f, it.getString(2), ContentUris.withAppendedId(base, it.getLong(0))) }
+                }
+            }.isSuccess
+            main.post {
+                if (isDestroyed) return@post
+                if (!ok) { tell("Files could not be searched.", WARN); return@post }
+                if (found.isEmpty()) { tell("No file name contains $q.", WARN); return@post }
+                say { o -> found.forEach { (f, type, uri) -> o.addView(row(f.name, f.parentFile?.name.orEmpty()) { start(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }) } }
+            }
+        }
+    }
+
+    // ---- commands that need Shizuku. Without it they open the right settings page.
+
+    private fun switch(what: String, on: Boolean) {
+        val word = if (on) "on" else "off"
+        shell(listOf("svc", what, if (on) "enable" else "disable"), "$what $word") {
+            start(Intent(when (what) { "wifi" -> Settings.Panel.ACTION_WIFI; "bluetooth" -> Settings.ACTION_BLUETOOTH_SETTINGS; else -> Settings.Panel.ACTION_INTERNET_CONNECTIVITY }))
+        }
+    }
+
+    private fun kill(x: App) = shell(listOf("am", "force-stop", "--user", x.user.hashCode().toString(), x.pkg), "${x.label} stopped") { details(x) }
+
+    private fun shell(command: List<String>, done: String, otherwise: () -> Unit) = Shell.run(this, command) { r ->
+        if (isDestroyed) return@run
+        when (r) {
+            Shell.OK -> tell(done)
+            Shell.NOT_RUNNING -> { otherwise(); tell("Shizuku is not running, so here is the settings page instead.", WARN) }
+            Shell.REFUSED -> tell("Allow CLI Launcher in the Shizuku app, then try again.", WARN)
+            else -> tell("That did not work: $r", WARN)
         }
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
         super.onRequestPermissionsResult(code, p, r)
         val ok = r.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        if (code == 1 && !ok) tell("Without notifications the timer can't make a sound.", WARN)
-        if (code == 2) callAfterPermission?.let { callAfterPermission = null; if (ok) call(it) else tell("Calling by name needs contacts. You can still type a number.", WARN) }
+        if (code == 1 && !ok) tell("Without notifications, timers and reminders can't alert you.", WARN)
+        if (code == 2) afterPermission?.let { afterPermission = null; if (ok) it() else tell("That needs permission for ${if (p.firstOrNull() == Manifest.permission.READ_CALENDAR) "your calendar" else "contacts. You can still type a number"}.", WARN) }
     }
 
     // ---- setup
@@ -605,10 +734,20 @@ class MainActivity : Activity() {
             <app>                open it
             <app> <shortcut>     such as outlook new
             2400/3               work out a sum
+            25.4mm in            convert units
+            weight 2400x1200x6   plate, in mm
             timer 10, timer off
+            alarm 6:30
+            remind 3pm <what>, reminders
+            today, tomorrow
             note <text>, notes, note del 1
             call <name or number>
+            text <name> <message>
+            nav <address>
             web <search>
+            find <file>
+            wifi on, bluetooth off, data off
+            kill <app>
             torch
             clear                notifications
             apps, icons          the drawer

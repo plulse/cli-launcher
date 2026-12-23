@@ -36,6 +36,35 @@ class LogicTest {
         assertEquals(Cmd.Open("play store"), Cmd.parse("play store"))
     }
 
+    @Test fun units() {
+        assertEquals("1 in", Units.convert("25.4mm in"))
+        assertEquals("1 in", Units.convert("25.4 mm to in"))
+        assertEquals("176.37 lb", Units.convert("80kg lb"))
+        assertEquals("212 f", Units.convert("100c f")); assertEquals("-40 c", Units.convert("-40 f c"))
+        assertEquals("73.756 ftlb", Units.convert("100 nm ftlb"))
+        assertEquals("0.03937 in", Units.convert("1mm in"))
+        assertEquals("1000000 mm", Units.convert("1km mm"))
+        assertEquals("kg and mm don't measure the same thing", Units.convert("5kg mm"))
+        assertNull(Units.convert("2 factory")); assertNull(Units.convert("2400/3")); assertNull(Units.convert("3 my files"))
+        assertEquals(Cmd.Say("1 in"), Cmd.parse("25.4mm in"))
+    }
+
+    @Test fun plates() {
+        assertEquals("135.65 kg (steel, 7850 kg/m3)", Plate.weigh("2400x1200x6"))
+        assertEquals("46.656 kg each, 186.62 kg for 4 (alu, 2700 kg/m3)", Plate.weigh("2400 x 1200 x 6 alu x4"))
+        assertNull(Plate.weigh("2400x1200")); assertNull(Plate.weigh("2400x1200x6 cheese")); assertNull(Plate.weigh("1x1x1 0"))
+    }
+
+    @Test fun times() {
+        val now = java.time.LocalDateTime.of(2026, 12, 23, 14, 0)
+        fun t(s: String) = When.read(s, now)?.let { it.first.toString() + "|" + it.second }
+        assertEquals("2026-12-23T15:00|call supplier", t("3pm call supplier"))
+        assertEquals("2026-12-24T09:00|x", t("9am x")); assertEquals("2026-12-24T09:00|x", t("tomorrow 9am x")); assertEquals("2026-12-24T15:00|x", t("tomorrow 3pm x"))
+        assertEquals("2026-12-23T14:20|check oven", t("20m check oven")); assertEquals("2026-12-23T16:00|", t("in 2 hours"))
+        assertEquals("2026-12-23T18:30|", t("18:30")); assertEquals("2026-12-24T00:15|", t("12:15 am")); assertEquals("2026-12-24T06:30|", t("6:30"))
+        for (bad in listOf("6", "6 call", "25:00", "13pm", "6:75", "call bob", "0m x")) assertNull(bad, t(bad))
+    }
+
     @Test fun search() {
         val spotify = Search.words("com.spotify.music")
         assertTrue(Search.rank("spotify", spotify, "music") < Search.NONE)

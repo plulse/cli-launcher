@@ -30,6 +30,8 @@ class Store(c: Context) {
     var byFolder get() = p.getBoolean("byFolder", false); set(v) = p.edit().putBoolean("byFolder", v).apply()
     var background get() = p.getInt("background", 0); set(v) = p.edit().putInt("background", v).apply()
     var brightness get() = p.getInt("brightness", 50); set(v) = p.edit().putInt("brightness", v.coerceIn(10, 100)).apply()
+    /** id to "milliseconds|what" */
+    var reminders get() = map("reminders"); set(v) = save("reminders", v)
     /** When the timer ends, in wall clock milliseconds. 0 is off. */
     var timerEnd get() = p.getLong("timerEnd", 0); set(v) = p.edit().putLong("timerEnd", v).apply()
 }

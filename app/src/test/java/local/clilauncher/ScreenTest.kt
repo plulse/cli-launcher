@@ -243,6 +243,67 @@ class ScreenTest {
         type("desk"); assertTrue("prev" in texts()); type("desk"); assertFalse("prev" in texts())
     }
 
+    /** Stands in for the phone's contacts, calendar and files. */
+    class Fake : android.content.ContentProvider() {
+        override fun onCreate() = true
+        override fun query(u: android.net.Uri, p: Array<out String>?, s: String?, a: Array<out String>?, o: String?) = android.database.MatrixCursor(p!!).apply {
+            asked = s to a?.toList(); rows.forEach { addRow(it) }
+        }
+        override fun getType(u: android.net.Uri): String? = null
+        override fun insert(u: android.net.Uri, v: android.content.ContentValues?) = null
+        override fun delete(u: android.net.Uri, s: String?, a: Array<out String>?) = 0
+        override fun update(u: android.net.Uri, v: android.content.ContentValues?, s: String?, a: Array<out String>?) = 0
+        companion object { var rows: List<Array<Any?>> = emptyList(); var asked: Pair<String?, List<String>?>? = null }
+    }
+    private fun fake(authority: String, vararg rows: Array<Any?>) { Fake.rows = rows.toList(); Robolectric.buildContentProvider(Fake::class.java).create(authority) }
+    private fun started(): Intent { var last: Intent? = null; while (true) last = shadowOf(a).nextStartedActivity ?: break; return last ?: error("nothing opened") }
+
+    @Test fun textAndCallFillInButNeverSend() {
+        fake("com.android.contacts", arrayOf("Sam Sample", "0491 570 006")); shadowOf(app).grantPermissions(android.Manifest.permission.READ_CONTACTS)
+        type("text sam running late"); started().let { assertEquals(Intent.ACTION_SENDTO, it.action); assertEquals("smsto:0491570006", android.net.Uri.decode(it.data.toString())); assertEquals("running late", it.getStringExtra("sms_body")) }
+        type("call sam"); assertEquals(Intent.ACTION_DIAL, started().action)
+        fake("com.android.contacts", arrayOf("Sam Sample", "1"), arrayOf("Sam Other", "2")); type("call sam"); assertTrue("sam other" in texts())
+    }
+
+    @Test fun todayListsAppointmentsInOrder() {
+        val day = java.time.LocalDate.now(); val j = day.toEpochDay() + 2440588
+        fun at(h: Int) = day.atTime(h, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        shadowOf(app).grantPermissions(android.Manifest.permission.READ_CALENDAR)
+        fake("com.android.calendar", arrayOf(1L, "Afternoon", at(14), 0, j, j), arrayOf(2L, "Morning", at(9), 0, j, j), arrayOf(3L, "Holiday", at(0), 1, j, j), arrayOf(4L, "Yesterday only", at(0), 1, j - 1, j - 1))
+        type("today"); shot("today")
+        assertEquals(listOf("all day Holiday", "09:00 Morning", "14:00 Afternoon"), texts().filter { x -> listOf("Holiday", "Morning", "Afternoon", "Yesterday").any { it in x } })
+        fake("com.android.calendar"); assertEquals("Nothing on today.", type("today"))
+    }
+
+    @Test fun remindersRingOnceAndCanBeDeleted() {
+        assertTrue(type("remind 20m check oven").endsWith(": check oven")); type("remind tomorrow 9am call supplier")
+        val am = shadowOf(app.getSystemService(AlarmManager::class.java)); assertEquals(2, am.scheduledAlarms.size)
+        type("reminders"); shot("reminders"); assertEquals(2, texts().count { it == "delete" })
+        val first = Reminders.all(app).first(); assertEquals("check oven", first.what)
+        ReminderReceiver().onReceive(app, Intent().putExtra("id", first.id))
+        assertEquals("check oven", shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).allNotifications.single().extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(1, Reminders.all(app).size); type("reminders"); tap("delete"); assertEquals(0, Reminders.all(app).size); assertEquals(0, am.scheduledAlarms.size)
+        assertTrue(type("remind 6 x").startsWith("Use: remind"))
+    }
+
+    @Test fun alarmNavAndSwitches() {
+        type("alarm 6:30"); started().let { assertEquals("android.intent.action.SET_ALARM", it.action); assertEquals(6, it.getIntExtra("android.intent.extra.alarm.HOUR", 0)); assertEquals(30, it.getIntExtra("android.intent.extra.alarm.MINUTES", 0)) }
+        type("nav 1 Example St"); assertEquals("google.navigation:q=1%20Example%20St", started().data.toString())
+        assertTrue(type("wifi off").startsWith("Shizuku is not running")); assertEquals(Settings.Panel.ACTION_WIFI, started().action)
+        assertTrue(type("kill spotify").startsWith("Shizuku is not running"))
+        assertTrue(type("find drawing").startsWith("Finding files needs"))
+    }
+
+    @Test fun findListsFiles() {
+        shadowOf(app.getSystemService(android.app.AppOpsManager::class.java)).setMode("android:manage_external_storage", Process.myUid(), app.packageName, android.app.AppOpsManager.MODE_ALLOWED)
+        val f = File(app.cacheDir, "100%_plan.pdf").apply { writeText("x") }
+        fake("media", arrayOf(7L, f.path, "application/pdf"), arrayOf(8L, "/gone.pdf", null)); type("find 100%_"); settle(); shot("find")
+        assertEquals("wildcards are taken literally", "%100\\%\\_%", Fake.asked!!.second!!.single())
+        assertFalse("gone.pdf" in texts()); tap("100%_plan.pdf"); assertEquals("application/pdf", started().type)
+    }
+
+    @Test fun fullAppNameBeatsACommand() { install("Find My Device", "x.find"); open(); assertEquals("opening find my device", type("find my device")) }
+
     @Test fun optionsPanel() { tap("options"); shot("options"); tap("app icons"); assertEquals(1, Store(app).icons) }
 
     @Test fun coverWidgetDraws() {

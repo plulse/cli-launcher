@@ -88,6 +88,16 @@ sealed interface Cmd {
     data object TimerOff : Cmd
     data object Desk : Cmd
     data object Options : Cmd
+    data object Reminders : Cmd
+    data class Agenda(val tomorrow: Boolean) : Cmd
+    data class Say(val text: String) : Cmd
+    data class Text(val who: String, val message: String) : Cmd
+    data class Navigate(val place: String) : Cmd
+    data class Alarm(val time: String) : Cmd
+    data class Remind(val what: String) : Cmd
+    data class Find(val file: String) : Cmd
+    data class Switch(val what: String, val on: Boolean) : Cmd
+    data class Kill(val app: String) : Cmd
     data class Media(val key: String) : Cmd
     data class Background(val mode: String) : Cmd
     data class Favourite(val app: String, val on: Boolean) : Cmd
@@ -106,6 +116,10 @@ sealed interface Cmd {
     data class Open(val query: String) : Cmd
 
     companion object {
+        const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like"
+        const val ALARM = "alarm 6:30, or alarm 6pm"
+        const val REMIND = "remind 3pm <what>, remind tomorrow 9am <what>, or remind 20m <what>"
+
         fun parse(raw: String): Cmd {
             val q = raw.trim()
             val word = q.substringBefore(' ').lowercase()
@@ -124,6 +138,17 @@ sealed interface Cmd {
                 "options" -> return Options
                 "play", "pause", "next", "prev" -> return Media(word)
                 "background" -> return Options
+                "today" -> return Agenda(false)
+                "tomorrow" -> return Agenda(true)
+                "reminders" -> return Reminders
+                "weight" -> return Usage(PLATE)
+                "text" -> return Usage("text <name> <message>")
+                "nav" -> return Usage("nav <address>")
+                "alarm" -> return Usage(ALARM)
+                "remind" -> return Usage(REMIND)
+                "find" -> return Usage("find <part of a file name>")
+                "wifi", "bluetooth", "data" -> return Usage("$word on, or $word off")
+                "kill" -> return Usage("kill <app>")
                 "fav" -> return Usage("fav <app>, or unfav <app>")
                 "timer" -> return Usage("timer <minutes>, or timer off")
                 "alias" -> return Usage("alias <word> = <app>")
@@ -141,6 +166,14 @@ sealed interface Cmd {
                 "call" -> return Call(rest)
                 "web" -> return Web(rest)
                 "hide" -> return Hide(rest)
+                "weight" -> return Plate.weigh(rest)?.let { Say(it) } ?: Usage(PLATE)
+                "text" -> return if (' ' in rest) Text(rest.substringBefore(' '), rest.substringAfter(' ').trim()) else Usage("text <name> <message>")
+                "nav" -> return Navigate(rest)
+                "alarm" -> return Alarm(rest)
+                "remind" -> return Remind(rest)
+                "find" -> return Find(rest)
+                "kill" -> return Kill(rest)
+                "wifi", "bluetooth", "data" -> if (rest.lowercase() in listOf("on", "off")) return Switch(word, rest.lowercase() == "on")
                 "fav" -> return Favourite(rest, true)
                 "unfav" -> return Favourite(rest, false)
                 "background" -> return when (val m = rest.lowercase()) {
@@ -158,6 +191,7 @@ sealed interface Cmd {
                     return if (cut > 0) Move(rest.take(cut).trim(), rest.substring(cut + 1).trim('/').lowercase()) else Usage("move <app> <folder>")
                 }
             }
+            Units.convert(q)?.let { return Say(it) }
             return if (Calc.looksLikeSum(q)) Sum(Calc.eval(q)) else Open(q)
         }
     }

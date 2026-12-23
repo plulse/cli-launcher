@@ -35,6 +35,45 @@ object Timer {
     }
 }
 
+/** Reminders ring once, then remove themselves. */
+object Reminders {
+    class One(val id: Int, val at: Long, val what: String)
+
+    fun all(c: Context) = Store(c).reminders.map { (k, v) -> One(k.toInt(), v.substringBefore('|').toLong(), v.substringAfter('|')) }.sortedBy { it.at }
+
+    fun add(c: Context, at: Long, what: String) {
+        val s = Store(c)
+        val id = (s.reminders.keys.maxOfOrNull { it.toInt() } ?: 99) + 1
+        s.reminders = s.reminders + (id.toString() to "$at|$what")
+        schedule(c)
+    }
+
+    fun remove(c: Context, id: Int) {
+        val s = Store(c); s.reminders = s.reminders - id.toString()
+        c.getSystemService(AlarmManager::class.java).cancel(intent(c, id))
+    }
+
+    /** Also called when the launcher starts. One that was missed while the phone was off rings straight away. */
+    fun schedule(c: Context) {
+        val am = c.getSystemService(AlarmManager::class.java)
+        all(c).forEach { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it.at, intent(c, it.id)) }
+    }
+
+    private fun intent(c: Context, id: Int) = PendingIntent.getBroadcast(c, id, Intent(c, ReminderReceiver::class.java).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val r = Reminders.all(c).find { it.id == i.getIntExtra("id", 0) } ?: return
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("reminder", "Reminders", NotificationManager.IMPORTANCE_HIGH))
+        val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        nm.notify(r.id, Notification.Builder(c, "reminder").setSmallIcon(R.drawable.ic_fg).setContentTitle(r.what)
+            .setCategory(Notification.CATEGORY_REMINDER).setContentIntent(open).setAutoCancel(true).build())
+        Reminders.remove(c, r.id)
+    }
+}
+
 class TimerReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val nm = c.getSystemService(NotificationManager::class.java)
