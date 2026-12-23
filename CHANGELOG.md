@@ -1,3 +1,6 @@
+## 1.6.0 (build 10), 2026-12-23
+Four buttons on the front screen page can be changed: music, torch, timers, today, tasks, reminders or any app. Also new since 1.4.0: three buttons under the prompt you can choose, icons in the drawer keep the list, and swiping up brings up the keyboard.
+
 ## 1.5.0 (build 9), 2026-12-23
 The three middle buttons under the prompt can each run any command or app. Icons in the app drawer keep the list. Swiping up brings up the keyboard. Removed the larger front screen widget, which Samsung showed at the same size.
 
