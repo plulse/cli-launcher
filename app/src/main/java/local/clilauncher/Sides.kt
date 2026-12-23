@@ -29,14 +29,16 @@ import android.view.inputmethod.EditorInfo
 import android.widget.AbsListView
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import kotlin.math.abs
 
-/** A solid panel that slides in over the home screen. */
+/** A panel that slides in over the home screen. If it is see-through it draws the picture itself, so the home screen's text never shows behind its own. */
 @SuppressLint("ViewConstructor")
-open class Side(protected val a: MainActivity, val fromLeft: Boolean) : LinearLayout(a) {
+open class Side(protected val a: MainActivity, val fromLeft: Boolean, private val picture: ImageView) : LinearLayout(a) {
     private val edge = Paint().apply { color = DARK }
+    var shade = Color.BLACK; set(v) { field = v; invalidate() }
 
     init {
         orientation = VERTICAL; visibility = GONE; setWillNotDraw(false); isClickable = true
@@ -53,6 +55,7 @@ open class Side(protected val a: MainActivity, val fromLeft: Boolean) : LinearLa
 
     override fun onDraw(g: Canvas) {
         g.drawColor(Color.BLACK)
+        if (shade != Color.BLACK) { g.save(); g.translate(-left.toFloat(), 0f); picture.draw(g); g.restore(); g.drawColor(shade) }
         val w = a.dp(1).toFloat()
         if (fromLeft) g.drawRect(width - w, 0f, width.toFloat(), height.toFloat(), edge) else g.drawRect(0f, 0f, w, height.toFloat(), edge)
     }
@@ -151,7 +154,7 @@ class Sides(private val a: MainActivity, private val under: View, private val al
 
 /** Tasks to tick off, then notes. */
 @SuppressLint("ViewConstructor")
-class NotesSide(a: MainActivity, private val store: Store) : Side(a, true) {
+class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) : Side(a, true, picture) {
     private val list = a.column()
     private val box = EditText(a).apply {
         id = R.id.jot; typeface = a.hack; setTextColor(FG); setHintTextColor(DIM); textSize = 16f; background = null; minHeight = a.dp(48); maxLines = 4
@@ -232,7 +235,7 @@ class NotesSide(a: MainActivity, private val store: Store) : Side(a, true) {
 
 /** Other apps' widgets, one under another. */
 @SuppressLint("ViewConstructor")
-class WidgetSide(a: MainActivity, private val store: Store, private val apps: Apps) : Side(a, false) {
+class WidgetSide(a: MainActivity, private val store: Store, private val apps: Apps, picture: ImageView) : Side(a, false, picture) {
     private val manager = AppWidgetManager.getInstance(a)
     private val host = AppWidgetHost(a, 1)
     private val views = HashMap<Int, AppWidgetHostView>()

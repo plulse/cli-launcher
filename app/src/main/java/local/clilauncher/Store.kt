@@ -35,6 +35,8 @@ class Store(c: Context) {
     var brightness get() = p.getInt("brightness", 50); set(v) = p.edit().putInt("brightness", v.coerceIn(10, 100)).apply()
     /** How see-through the boxes over a picture are, from 0 (solid black) to 100 (nothing behind the text). */
     var transparency get() = p.getInt("transparency", 50); set(v) = p.edit().putInt("transparency", v.coerceIn(0, 100)).apply()
+    /** The same for the side panels, set on its own. */
+    var sideTransparency get() = p.getInt("sideTransparency", 0); set(v) = p.edit().putInt("sideTransparency", v.coerceIn(0, 100)).apply()
     var tasks get() = list("tasks").map { Task(it[0] == 'x', it.substring(1)) }; set(v) = save("tasks", v.map { (if (it.done) "x" else "-") + it.text })
     /** Top to bottom, as "id|height in dp" */
     var widgets get() = list("widgets").map { Widget(it.substringBefore('|').toInt(), it.substringAfter('|').toInt()) }; set(v) = save("widgets", v.map { "${it.id}|${it.height}" })

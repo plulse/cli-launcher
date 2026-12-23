@@ -340,6 +340,14 @@ class ScreenTest {
         a.useImage(picture()); settle(); settle(); type("tasks"); shot("notes-side-picture")
     }
 
+    @Test fun sidebarTransparencyIsSeparate() {
+        fun side(): Int { type("tasks"); val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); back(); return android.graphics.Color.green(b.getPixel(v.width / 2, v.height * 6 / 10)) }
+        type("transparency sidebars 60"); assertEquals("nothing to see through to yet", 0, side())
+        type("transparency sidebars 0"); a.useImage(picture()); settle(); settle(); assertEquals("solid until asked", 0, side()); shot("options-side")
+        type("transparency 100"); assertEquals("the boxes setting leaves it alone", 0, side())
+        type("transparency sidebars 60"); assertTrue(side() > 0); assertEquals(100, Store(app).transparency); type("note call the site office before friday"); type("task order plate"); type("tasks"); shot("side60")
+    }
+
     @Test fun boxTransparency() {
         fun box(): Int { val v = a.window.decorView; val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); val p = IntArray(2).also { find("favourites", v); a.showFavourites(); find("spotify")!!.getLocationInWindow(it) }; return android.graphics.Color.green(b.getPixel(p[0] + find("spotify")!!.width + 60, p[1])) }
         a.useImage(picture()); settle(); settle(); val half = box()

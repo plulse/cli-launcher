@@ -90,7 +90,7 @@ sealed interface Cmd {
     data object Tasks : Cmd
     data object Widgets : Cmd
     data class NewTask(val text: String) : Cmd
-    data class Transparency(val percent: Int) : Cmd
+    data class Transparency(val percent: Int, val sides: Boolean) : Cmd
     data object Options : Cmd
     data object Reminders : Cmd
     data class Agenda(val tomorrow: Boolean) : Cmd
@@ -121,7 +121,7 @@ sealed interface Cmd {
 
     companion object {
         const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like"
-        const val CLEAR = "transparency 0 to 100"
+        const val CLEAR = "transparency 0 to 100, or transparency sidebars 0 to 100"
         const val ALARM = "alarm 6:30, or alarm 6pm"
         const val REMIND = "remind 3pm <what>, remind tomorrow 9am <what>, or remind 20m <what>"
 
@@ -173,7 +173,7 @@ sealed interface Cmd {
                     return rest.substring(4).trim().toIntOrNull()?.let { NoteDelete(it) } ?: Note(rest)
                 }
                 "task" -> return NewTask(rest)
-                "transparency" -> return rest.removeSuffix("%").trim().toIntOrNull()?.takeIf { it in 0..100 }?.let { Transparency(it) } ?: Usage(CLEAR)
+                "transparency" -> return rest.substringAfterLast(' ').removeSuffix("%").toIntOrNull()?.takeIf { it in 0..100 && rest.substringBeforeLast(' ', "").trim().lowercase() in listOf("", "sidebar", "sidebars") }?.let { Transparency(it, ' ' in rest) } ?: Usage(CLEAR)
                 "call" -> return Call(rest)
                 "web" -> return Web(rest)
                 "hide" -> return Hide(rest)

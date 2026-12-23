@@ -259,7 +259,7 @@ class MainActivity : Activity() {
             }
         }
         picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        notesSide = NotesSide(this, store); widgetSide = WidgetSide(this, store, apps)
+        notesSide = NotesSide(this, store, picture); widgetSide = WidgetSide(this, store, apps, picture)
         sides = Sides(this, all, listOf(notesSide, widgetSide))
         return FrameLayout(this).apply { setBackgroundColor(Color.BLACK); for (v in listOf(picture, all, sides)) addView(v, FrameLayout.LayoutParams(MATCH, MATCH)) }
     }
@@ -326,14 +326,16 @@ class MainActivity : Activity() {
     private fun showBackground() {
         val mode = store.background
         val on = mode != Background.BLACK && Background.exists(this)
-        val shade = if (on) Color.argb(255 * (100 - store.transparency) / 100, 0, 0, 0) else Color.TRANSPARENT
+        fun black(clear: Int) = Color.argb(255 * (100 - clear) / 100, 0, 0, 0)
+        val shade = if (on) black(store.transparency) else Color.TRANSPARENT
+        for (v in listOf(notesSide, widgetSide)) v.shade = if (on) black(store.sideTransparency) else Color.BLACK
         panels.forEach { it.shade = shade }
         for (v in listOf(lower, drawer, desk)) v.setBackgroundColor(shade)
         if (!on) { picture.setImageDrawable(null); return }
         picture.colorFilter = Background.filter(mode, store.brightness)
         if (picture.drawable == null) thread {
             val b = Background.load(this)
-            main.post { if (store.background != Background.BLACK) picture.setImageBitmap(b) }
+            main.post { if (store.background != Background.BLACK) { picture.setImageBitmap(b); notesSide.invalidate(); widgetSide.invalidate() } }
         }
     }
 
@@ -377,6 +379,8 @@ class MainActivity : Activity() {
                 it.addView(choices(Triple("darker", false) { store.brightness -= 10; showBackground(); options() }, Triple("${store.brightness}%", false) {}, Triple("lighter", false) { store.brightness += 10; showBackground(); options() }))
                 it.addView(text("box transparency", DIM))
                 it.addView(choices(Triple("less", false) { store.transparency -= 10; showBackground(); options() }, Triple("${store.transparency}%", false) {}, Triple("more", false) { store.transparency += 10; showBackground(); options() }))
+                it.addView(text("sidebar transparency", DIM))
+                it.addView(choices(Triple("less", false) { store.sideTransparency -= 10; showBackground(); options() }, Triple("${store.sideTransparency}%", false) {}, Triple("more", false) { store.sideTransparency += 10; showBackground(); options() }))
                 it.addView(row("change picture") { pickImage() })
             }
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
@@ -533,7 +537,7 @@ class MainActivity : Activity() {
             Cmd.Tasks -> openSide(notesSide)
             Cmd.Widgets -> openSide(widgetSide)
             is Cmd.NewTask -> { store.tasks += Task(false, c.text); tell("task added: ${c.text}") }
-            is Cmd.Transparency -> { store.transparency = c.percent; showBackground(); tell("boxes ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
+            is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
             is Cmd.Agenda -> agenda(c.tomorrow)
             Cmd.Reminders -> reminders()
@@ -772,6 +776,7 @@ class MainActivity : Activity() {
             play, pause, next, prev
             background black, green, colour or image
             transparency 50      boxes over a picture
+            transparency sidebars 30
             desk                 desk mode
             alias <word> = <app>, unalias <word>
             move <app> <folder>
