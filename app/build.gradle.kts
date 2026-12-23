@@ -34,6 +34,13 @@ android {
             keyPassword = signing.getProperty("password")
         }
     }
+    // Play Protect blocks a downloaded APK that asks for notification access, so there are two editions.
+    // They share one app id and key, so either can be installed over the other.
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") { dimension = "edition"; buildConfigField("boolean", "NOTES", "true") }
+        create("basic") { dimension = "edition"; buildConfigField("boolean", "NOTES", "false") }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false

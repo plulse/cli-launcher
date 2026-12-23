@@ -88,7 +88,20 @@ class ScreenTest {
         File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private fun fullOnly() = org.junit.Assume.assumeTrue(BuildConfig.NOTES)
+
+    @Test fun basicNeverMentionsNotifications() {
+        org.junit.Assume.assumeFalse(BuildConfig.NOTES)
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
+        open(); shot("basic")
+        val t = texts()
+        assertTrue("$t", "Type help for commands." in t && "phone" in t && t.none { "notification" in it || "Sample" in it })
+        val services = app.packageManager.getPackageInfo(app.packageName, android.content.pm.PackageManager.GET_SERVICES).services
+        assertTrue(services.isNullOrEmpty())
+    }
+
     @Test fun homeShowsPanels() {
+        fullOnly()
         val t = texts()
         shot("home")
         for (s in listOf("outlook 2", "Sample: quote", "messages", "phone", "tdv", "spotify", "off", "Type help for commands.")) assertTrue("$s in $t", s in t)
@@ -160,6 +173,7 @@ class ScreenTest {
     }
 
     @Test fun setupAppearsWhenAccessIsMissing() {
+        fullOnly()
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
         open(); shot("setup")
         assertTrue("tap to allow notifications" in texts()); assertTrue("tap to allow" in texts())

@@ -165,7 +165,7 @@ class MainActivity : Activity() {
         }
         home = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            addView(column().apply { addView(panel("clock", top)); addView(pair); addView(panel("notifications", notes)); addView(panel("favourites", favourites)) })
+            addView(column().apply { addView(panel("clock", top)); addView(pair); if (BuildConfig.NOTES) addView(panel("notifications", notes)); addView(panel("favourites", favourites)) })
         }
         drawer = Drawer(this, apps, store).apply { visibility = View.GONE }
         val screens = FrameLayout(this).apply { addView(home, FrameLayout.LayoutParams(MATCH, MATCH)); addView(drawer, FrameLayout.LayoutParams(MATCH, MATCH)) }
@@ -247,6 +247,7 @@ class MainActivity : Activity() {
     }
 
     private fun showNotes() {
+        if (!BuildConfig.NOTES) return
         notes.removeAllViews()
         if (!notesAllowed()) { notes.addView(row("tap to allow notifications") { askNotes() }); return }
         val g = NoteFeed.groups
@@ -299,10 +300,10 @@ class MainActivity : Activity() {
             Cmd.Icons -> { store.icons = if (store.icons == 0) 1 else 0; showDrawer(true); drawer.refresh(); tell(if (store.icons == 0) "icons off" else "icons on") }
             Cmd.Unhide -> { store.hidden = emptySet(); showFavourites(); tell("all apps shown") }
             Cmd.Torch -> torch()
-            Cmd.Clear -> if (notesAllowed()) { NoteFeed.dismiss(NoteFeed.groups.flatMap { it.items }); tell("notifications cleared") } else tell("Notification access is off. Type setup.", WARN)
+            Cmd.Clear -> if (!BuildConfig.NOTES) tell("This is the basic edition, which has no notifications.", WARN) else if (notesAllowed()) { NoteFeed.dismiss(NoteFeed.groups.flatMap { it.items }); tell("notifications cleared") } else tell("Notification access is off. Type setup.", WARN)
             Cmd.Notes -> tell(store.notes.mapIndexed { i, n -> "${i + 1}. $n" }.joinToString("\n").ifEmpty { "No notes yet. Type note <text>." })
             Cmd.Setup -> setup()
-            Cmd.Version -> tell("CLI Launcher ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}")
+            Cmd.Version -> tell("CLI Launcher ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}, ${BuildConfig.FLAVOR}")
             Cmd.TimerOff -> { Timer.set(this, 0); tickNow(); tell("timer off") }
             is Cmd.Timer -> {
                 Timer.set(this, System.currentTimeMillis() + (c.minutes * 60_000).toLong()); tickNow()
@@ -376,14 +377,14 @@ class MainActivity : Activity() {
     private var setupShowing = false
     private fun notesAllowed() = Settings.Secure.getString(contentResolver, "enabled_notification_listeners").orEmpty().split(':').any { ComponentName.unflattenFromString(it)?.packageName == packageName }
     private fun isHome() = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_HOME)
-    private fun missing() = buildList { if (!isHome()) add("home"); if (!notesAllowed()) add("notes") }
+    private fun missing() = buildList { if (!isHome()) add("home"); if (BuildConfig.NOTES && !notesAllowed()) add("notes") }
     private fun askNotes() = start(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS).putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, ComponentName(this, NoteListener::class.java).flattenToString()))
 
     private fun setup() {
         say {
             it.addView(text("Setup. Type help for commands.", DIM))
             it.addView(row("home app", if (isHome()) "on" else "tap to set") { askHome(getSystemService(RoleManager::class.java).createRequestRoleIntent(RoleManager.ROLE_HOME)) })
-            it.addView(row("notifications", if (notesAllowed()) "on" else "tap to allow") { askNotes() })
+            if (BuildConfig.NOTES) it.addView(row("notifications", if (notesAllowed()) "on" else "tap to allow") { askNotes() })
         }
         setupShowing = true
     }

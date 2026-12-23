@@ -3,6 +3,7 @@
 A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7. No internet permission and no third-party libraries in the app.
 
 - `app/src/main/java/local/clilauncher/`: `MainActivity` (home and prompt), `Drawer`, `Apps`, `Notes` (notifications), `Timer`, `CoverWidget` (front screen), `Store` (settings), `Logic` (sums, search, commands).
+- Two editions: `full`, and `basic` without notification access. Play Protect blocks `full` when it is installed from a download, so install that one with `adb install -r`.
 - `design/mockup.html`: the design it was built from. Earlier versions are in the git history.
 - `./release.sh 1.0.1 "What changed"`: test, build, commit and tag.
 - `./undo.sh 1.0.0 1.0.3`: release the code of 1.0.0 again as 1.0.3.
@@ -11,6 +12,6 @@ Android won't install a lower build number over a higher one, or an APK signed w
 
 To restore from the backup: `git clone cli-launcher-history.bundle cli-launcher`, then put the two signing files in it.
 
-Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testDebugUnitTest` saves pictures to `app/build/shots`.
+Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testFullDebugUnitTest` saves pictures to `app/build/shots`.
 
 Font: Hack, see `licences/Hack.md`.

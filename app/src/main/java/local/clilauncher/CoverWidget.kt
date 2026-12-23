@@ -41,7 +41,7 @@ class CoverWidget : AppWidgetProvider() {
                     }
                 }
             }
-            setViewVisibility(R.id.empty, if (groups.isEmpty()) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.empty, if (BuildConfig.NOTES && groups.isEmpty()) View.VISIBLE else View.GONE)
         }
 
         fun label(c: Context, pkg: String) = runCatching { c.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)) }.toString().lowercase() }.getOrDefault(pkg)

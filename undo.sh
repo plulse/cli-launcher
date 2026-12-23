@@ -8,4 +8,5 @@ git rev-parse -q --verify "refs/tags/v$OLD" >/dev/null || { echo "There is no v$
 [ -z "$(git status --porcelain)" ] || { echo "Commit or drop your changes first."; exit 1; }
 git rm -rq --cached app design && rm -rf app/src app/build.gradle.kts design
 git checkout -q "v$OLD" -- app design build.gradle.kts settings.gradle.kts gradle.properties
+grep -q flavorDimensions app/build.gradle.kts || { echo "$OLD has no basic edition, so it can't be released with this script as it is."; git reset -q --hard; exit 1; }
 exec ./release.sh "$NEW" "Back to $OLD"
