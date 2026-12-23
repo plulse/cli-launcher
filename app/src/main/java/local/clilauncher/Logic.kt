@@ -90,7 +90,7 @@ sealed interface Cmd {
     data object Tasks : Cmd
     data object Widgets : Cmd
     data class NewTask(val text: String) : Cmd
-    data class Key(val number: Int, val command: String) : Cmd
+    data class Key(val number: Int, val command: String, val front: Boolean) : Cmd
     data class Transparency(val percent: Int, val sides: Boolean) : Cmd
     data object Options : Cmd
     data object Reminders : Cmd
@@ -143,7 +143,7 @@ sealed interface Cmd {
                 "desk" -> return Desk
                 "tasks" -> return Tasks
                 "widgets" -> return Widgets
-                "button" -> return Key(0, "")
+                "button", "front" -> return Key(0, "", word == "front")
                 "task" -> return Usage("task <text>, or tasks to see them")
                 "transparency" -> return Usage(CLEAR)
                 "options" -> return Options
@@ -175,10 +175,11 @@ sealed interface Cmd {
                     return rest.substring(4).trim().toIntOrNull()?.let { NoteDelete(it) } ?: Note(rest)
                 }
                 "task" -> return NewTask(rest)
-                "button" -> {
+                "button", "front" -> {
+                    val most = if (word == "front") 4 else 3
                     val n = rest.substringBefore(' ').toIntOrNull()
                     val what = (if (n == null) rest else rest.substringAfter(' ', "")).trim().lowercase()
-                    return if (n != null && n !in 1..3 || what.isEmpty()) Usage("button 1, 2 or 3, then any command or app") else Key(n ?: 1, what)
+                    return if (n != null && n !in 1..most || what.isEmpty()) Usage("$word 1 to $most, then a command or app") else Key(n ?: 1, what, word == "front")
                 }
                 "transparency" -> return rest.substringAfterLast(' ').removeSuffix("%").toIntOrNull()?.takeIf { it in 0..100 && rest.substringBeforeLast(' ', "").trim().lowercase() in listOf("", "sidebar", "sidebars") }?.let { Transparency(it, ' ' in rest) } ?: Usage(CLEAR)
                 "call" -> return Call(rest)

@@ -10,6 +10,7 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
+import android.os.Bundle
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
@@ -83,7 +84,7 @@ class Apps(private val c: Context, private val store: Store) {
     fun byKey(k: String) = all.find { it.key == k }
     fun byPackage(pkg: String, u: UserHandle) = all.find { it.pkg == pkg && it.user == u }
 
-    fun open(a: App) = launcher.startMainActivity(a.info.componentName, a.user, null, null)
+    fun open(a: App, options: Bundle? = null) = launcher.startMainActivity(a.info.componentName, a.user, null, options)
     fun details(a: App) = launcher.startAppDetailsActivity(ComponentName(a.pkg, a.info.componentName.className), a.user, null, null)
 
     /** Empty until this is the default home app, because Android only shares shortcuts with that one. */

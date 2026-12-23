@@ -1,0 +1,56 @@
+package local.clilauncher
+
+import android.content.ContentUris
+import android.content.Context
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.net.Uri
+import android.provider.CalendarContract
+import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
+import java.util.Locale
+
+/** Used by both the main and the front screen, so that they agree on whether it is lit. */
+object Torch {
+    private var on = false
+
+    /** Whether it is now on, or null if the camera is busy. */
+    fun flip(c: Context): Boolean? = try {
+        val m = c.getSystemService(CameraManager::class.java)
+        m.setTorchMode(m.cameraIdList.first { m.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }, !on)
+        on = !on; on
+    } catch (e: Exception) { null }
+}
+
+object Agenda {
+    class Event(val time: String, val title: String, val uri: Uri)
+
+    /** A day's appointments in order, or null if the calendar can't be read. */
+    fun read(c: Context, day: LocalDate): List<Event>? = runCatching {
+        val zone = ZoneId.systemDefault()
+        val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
+        val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
+        val julian = day.toEpochDay() + 2440588
+        val i = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from); ContentUris.appendId(it, to) }.build()
+        val found = ArrayList<Pair<Long, Event>>()
+        // All-day events are stored in UTC, so they are matched by day number and not by time.
+        c.contentResolver.query(i, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.START_DAY, CalendarContract.Instances.END_DAY),
+            "${CalendarContract.Instances.VISIBLE} = 1", null, null)?.use {
+            while (it.moveToNext()) {
+                val whole = it.getInt(3) != 0
+                if (whole && julian !in it.getLong(4)..it.getLong(5)) continue
+                val at = if (whole) -1 else it.getLong(2).coerceAtLeast(from)
+                found += at to Event(if (whole) "all day" else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(at)), it.getString(1).orEmpty().ifBlank { "(no title)" }, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, it.getLong(0)))
+            }
+        }
+        found.sortedBy { it.first }.map { it.second }
+    }.getOrNull()
+}
+
+/** The front screen has no keyboard, so its buttons only take what works without one. */
+object Front {
+    val choices = listOf("prev", "play", "next", "torch", "timer 5", "timer 10", "timer 30", "today", "tomorrow", "tasks", "reminders", "clear")
+    fun works(c: Cmd) = c is Cmd.Media || c is Cmd.Torch || c is Cmd.Timer || c is Cmd.TimerOff || c is Cmd.Agenda || c is Cmd.Tasks || c is Cmd.Reminders || c is Cmd.Clear || c is Cmd.Open
+}

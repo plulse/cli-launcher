@@ -2,9 +2,10 @@ package local.clilauncher
 
 import android.app.Activity
 import android.app.ActivityOptions
+import android.Manifest
 import android.app.KeyguardManager
-import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.LayerDrawable
@@ -20,9 +21,12 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.window.OnBackInvokedDispatcher
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+import kotlin.concurrent.thread
 
 /** Fills the whole front screen. It opens from the clock on the widget, and also shows while locked. */
 class CoverActivity : Activity() {
@@ -33,8 +37,11 @@ class CoverActivity : Activity() {
     private lateinit var notes: LinearLayout
     private lateinit var favourites: LinearLayout
     private lateinit var song: TextView
-    private lateinit var play: TextView
-    private lateinit var timer: TextView
+    private lateinit var keys: List<TextView>
+    private lateinit var body: LinearLayout
+    private lateinit var extra: LinearLayout
+    private lateinit var shut: TextView
+    private lateinit var scroll: ScrollView
     private lateinit var music: Music
     private val main = Handler(Looper.getMainLooper())
     private var screen = 0
@@ -47,7 +54,7 @@ class CoverActivity : Activity() {
             date.text = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)).lowercase()
             val charge = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             status.text = listOfNotNull(if (charge in 0..100) "$charge%" else null, if (end > 0) "timer ${Timer.text(end, now)}" else null).joinToString(", ")
-            timer.text = if (end > 0) "stop" else "5 min"
+            nameKeys()
             main.postDelayed(this, if (end > now) 1000 - now % 1000 else 60_000 - now % 60_000)
         }
     }
@@ -59,11 +66,12 @@ class CoverActivity : Activity() {
         window.attributes = window.attributes.apply { layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS }
         music = Music(this) { showMusic() }
         setContentView(build())
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         window.insetsController?.hide(WindowInsets.Type.statusBars())
     }
 
     override fun onStart() { super.onStart(); NoteFeed.watchers += changed; music.start(); showNotes(); showFavourites(); main.removeCallbacks(tick); tick.run() }
-    override fun onStop() { super.onStop(); NoteFeed.watchers -= changed; music.stop(); main.removeCallbacks(tick) }
+    override fun onStop() { super.onStop(); home(); NoteFeed.watchers -= changed; music.stop(); main.removeCallbacks(tick) }
 
     /** Opening the phone can carry this over to the main screen, where the launcher already is. */
     override fun onConfigurationChanged(c: Configuration) { super.onConfigurationChanged(c); if (where() != screen) finish() }
@@ -75,12 +83,9 @@ class CoverActivity : Activity() {
         date = text(""); status = text("", DIM); song = text("", DIM).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; visibility = View.GONE }
         notes = column(); favourites = column()
         fun key(s: String, tap: () -> Unit) = button(s, tap = tap).apply { background = LayerDrawable(arrayOf(pressable(), outline())); setPadding(0, 0, 0, 0); textSize = 14f; maxLines = 1 }
-        play = key("play") { music.press(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
-        timer = key("5 min") { Timer.set(this, if (store.timerEnd > 0) 0 else System.currentTimeMillis() + 5 * 60_000); main.removeCallbacks(tick); tick.run() }
-        val keys = LinearLayout(this).apply {
-            listOf(key("prev") { music.press(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }, play, key("next") { music.press(KeyEvent.KEYCODE_MEDIA_NEXT) }, timer, key("close") { finish() })
-                .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), 1f).apply { if (i > 0) marginStart = dp(6) }) }
-        }
+        keys = store.frontButtons.indices.map { i -> key("") { press(store.frontButtons[i]) }.apply { ellipsize = android.text.TextUtils.TruncateAt.END; setOnLongClickListener { unlocked { choose(i) }; true } } }
+        shut = key("close") { back() }
+        val bottom = LinearLayout(this).apply { (keys + shut).forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), 5f).apply { if (i > 0) marginStart = dp(6) }) } }
         val top = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(clock, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -89,8 +94,11 @@ class CoverActivity : Activity() {
         return column().apply {
             setBackgroundColor(Color.BLACK)
             addView(top); addView(line())
-            addView(ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(column().apply { addView(notes); addView(line()); addView(favourites) }) }, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            addView(song); addView(keys)
+            body = column().apply { addView(notes); addView(line()); addView(favourites) }
+            extra = column().apply { visibility = View.GONE }
+            scroll = ScrollView(context).apply { isVerticalScrollBarEnabled = false; addView(column().apply { addView(body); addView(extra) }) }
+            addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(song); addView(bottom)
             setOnApplyWindowInsetsListener { v, i -> v.setPadding(dp(20), dp(16), dp(20), clear(i) + dp(8)); WindowInsets.CONSUMED }
         }
     }
@@ -138,8 +146,72 @@ class CoverActivity : Activity() {
         try { startActivity(i, options().toBundle()) } catch (e: Exception) { song.visibility = View.VISIBLE; song.text = "$name can't open here"; song.setTextColor(WARN) }
     }
 
+    // ---- the buttons along the bottom
+
+    private fun nameKeys() = keys.zip(store.frontButtons).forEach { (b, q) ->
+        val c = Cmd.parse(q)
+        b.text = if (q == "play") (if (music.playing) "pause" else "play") else if (c is Cmd.Timer) (if (store.timerEnd > 0) "stop" else q.substringAfter(' ') + " min") else q.substringBefore(' ')
+        b.layoutParams = (b.layoutParams as LinearLayout.LayoutParams).apply { weight = b.text.length.coerceIn(5, 9).toFloat() }
+    }
+
+    /** Shows something in place of the notifications and favourites, until back is pressed. */
+    private fun instead(title: String, fill: (LinearLayout) -> Unit) {
+        extra.removeAllViews(); extra.addView(text(title, DIM).apply { setPadding(0, dp(6), 0, dp(4)) }); fill(extra)
+        extra.visibility = View.VISIBLE; body.visibility = View.GONE; shut.text = "back"; scroll.scrollTo(0, 0)
+    }
+    private fun home() { extra.removeAllViews(); extra.visibility = View.GONE; body.visibility = View.VISIBLE; shut.text = "close" }
+    private fun back() { if (extra.visibility == View.VISIBLE) home() else finish() }
+    private fun say(s: String) = instead(s) {}
+
+    private fun press(q: String) {
+        when (val c = Cmd.parse(q)) {
+            is Cmd.Media -> music.press(when (c.key) { "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE; else -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE })
+            is Cmd.Timer -> { Timer.set(this, if (store.timerEnd > 0) 0 else System.currentTimeMillis() + (c.minutes * 60_000).toLong()); main.removeCallbacks(tick); tick.run() }
+            Cmd.TimerOff -> { Timer.set(this, 0); main.removeCallbacks(tick); tick.run() }
+            Cmd.Torch -> if (Torch.flip(this) == null) say("The torch is not available right now.")
+            Cmd.Clear -> NoteFeed.dismiss(NoteFeed.groups.flatMap { it.items })
+            // These say private things, so they wait for the phone to be unlocked.
+            is Cmd.Agenda -> unlocked { agenda(c.tomorrow) }
+            Cmd.Tasks -> unlocked { tasks() }
+            Cmd.Reminders -> unlocked { instead("reminders") { o -> Reminders.all(this).ifEmpty { o.addView(text("none")); emptyList() }.forEach { r -> o.addView(row(SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(r.at)).lowercase() + " " + r.what, indent = 0) {}) } } }
+            is Cmd.Open -> unlocked { app(c.query) }
+            else -> say("$q does not work on the front screen.")
+        }
+    }
+
+    private fun agenda(tomorrow: Boolean) {
+        val word = if (tomorrow) "tomorrow" else "today"
+        if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) { say("Type today on the main screen first, to allow the calendar."); return }
+        val l = Agenda.read(this, LocalDate.now().plusDays(if (tomorrow) 1 else 0))
+        if (l == null) { say("The calendar could not be read."); return }
+        instead(word) { o -> if (l.isEmpty()) o.addView(text("nothing on")); l.forEach { e -> o.addView(row(e.time + " " + e.title, indent = 0) { open("calendar", Intent(Intent.ACTION_VIEW, e.uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) } }
+    }
+
+    private fun tasks(): Unit = instead("tasks") { o ->
+        val l = store.tasks
+        if (l.isEmpty()) o.addView(text("nothing to do"))
+        l.withIndex().sortedBy { it.value.done }.forEach { (i, t) ->
+            o.addView(row((if (t.done) "[x] " else "[ ] ") + t.text, indent = 0) { store.tasks = store.tasks.mapIndexed { k, x -> if (k == i) Task(!x.done, x.text) else x }; tasks() })
+        }
+    }
+
+    /** Finding an app by name means reading the whole list, so it is done off the main thread. */
+    private fun app(q: String) = thread {
+        val a = Apps(this, store).apply { use(load()) }
+        val x = a.find(q).firstOrNull()
+        main.post { if (!isDestroyed) try { if (x == null) say("Not found: $q") else a.open(x, options().toBundle()) } catch (e: Exception) { say("$q can't open here") } }
+    }.let {}
+
+    private fun choose(i: Int) = instead("button ${i + 1}. For an app, type front ${i + 1} <app> on the main screen") { o ->
+        Front.choices.chunked(3).forEach { l ->
+            o.addView(LinearLayout(this).apply {
+                l.forEach { q -> addView(button(q, store.frontButtons[i] == q) { store.frontButtons = store.frontButtons.mapIndexed { k, x -> if (k == i) q else x }; nameKeys(); home() }, LinearLayout.LayoutParams(0, WRAP, 1f)) }
+            })
+        }
+    }
+
     private fun showMusic() {
         song.text = music.title ?: ""; song.setTextColor(DIM); song.visibility = if (music.title == null) View.GONE else View.VISIBLE
-        play.text = if (music.playing) "pause" else "play"
+        nameKeys()
     }
 }

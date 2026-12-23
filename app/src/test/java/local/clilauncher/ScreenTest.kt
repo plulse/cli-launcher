@@ -403,7 +403,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         target("torch").performLongClick(); settle(); tap("reminders"); type("button 2 spotify"); type("version"); shot("buttons")
         open(); assertEquals("remembered", listOf("tasks", "spotify", "reminders"), Store(app).buttons); assertTrue("${texts()}", texts().takeLast(5) == listOf("apps", "tasks", "spotify", "reminders", "options"))
         tap("options"); tap("buttons"); tap("button 3"); tap("timer"); tap("timer"); assertTrue("the timer choices open", "30" in texts()); tap("timer"); assertFalse("30" in texts())
-        assertTrue(type("button 4 today").startsWith("Use: button 1, 2 or 3"))
+        assertTrue(type("button 4 today").startsWith("Use: button 1 to 3"))
         // Someone coming from 1.4.0 keeps the one button they chose.
         app.getSharedPreferences("cli", 0).edit().remove("buttons").putString("button", "weight").commit(); assertEquals(listOf("weight", "timer", "torch"), Store(app).buttons)
     }
@@ -448,6 +448,28 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         // Locked: counts only, and an app opens only after unlocking.
         val k = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)); k.setKeyguardLocked(true); made.stop().start(); settle(); shot("cover-locked", v)
         assertTrue("${texts(v)}", texts(v).none { "Sample" in it }); press("spotify"); assertEquals(null, shadowOf(c).nextStartedActivity)
+        press("close"); assertTrue(c.isFinishing)
+    }
+
+    @Test fun frontButtonsCanBeChanged() {
+        assertEquals("front 1: torch", type("front 1 torch")); assertEquals("front 4: spotify", type("front 4 spotify")); type("front 3 tasks")
+        assertTrue(type("front 2 weight").startsWith("weight won't work there")); assertTrue(type("front 5 torch").startsWith("Use: front 1 to 4")); assertTrue(type("front 2 zzz").startsWith("Not found"))
+        tap("options"); tap("front screen"); tap("front 2"); shot("front-choose"); tap("today"); assertEquals(listOf("torch", "today", "tasks", "spotify"), Store(app).frontButtons)
+        type("task order plate"); shadowOf(app).grantPermissions(android.Manifest.permission.READ_CALENDAR)
+        val day = java.time.LocalDate.now(); val j = day.toEpochDay() + 2440588
+        fake("com.android.calendar", arrayOf(1L, "Sample: site visit", day.atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), 0, j, j))
+        RuntimeEnvironment.setQualifiers("w462dp-h511dp-land-320dpi")
+        val made = Robolectric.buildActivity(CoverActivity::class.java).setup(); val c = made.get(); val v = c.window.decorView; settle()
+        fun hit(s: String): View { var x = find(s, v) ?: error("no $s in ${texts(v)}"); while (!x.hasOnClickListeners()) x = x.parent as View; return x }
+        fun press(s: String) { hit(s).performClick(); settle() }
+        press("today"); assertTrue("${texts(v)}", "09:00 Sample: site visit" in texts(v)); shot("front-today", v); press("back"); assertTrue("phone" in texts(v))
+        press("tasks"); press("[ ] order plate"); assertTrue(Store(app).tasks.single().done); press("back")
+        press("spotify"); settle(); assertTrue("${texts(v)}", texts(v).none { "Not found" in it || "can't" in it })
+        hit("torch").performLongClick(); settle(); shot("front-long", v); press("timer 10"); assertTrue("10 min" in texts(v)); press("10 min"); assertTrue("stop" in texts(v)); press("stop")
+        // Locked, anything private waits for the phone to be unlocked, and going to sleep puts it away.
+        press("today"); made.stop().start(); settle(); assertFalse("09:00 Sample: site visit" in texts(v))
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        press("today"); assertFalse("09:00 Sample: site visit" in texts(v)); press("tasks"); assertTrue(texts(v).none { "order plate" in it })
         press("close"); assertTrue(c.isFinishing)
     }
 

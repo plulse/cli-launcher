@@ -13,8 +13,6 @@ import android.content.IntentFilter
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
-import android.hardware.camera2.CameraCharacteristics
-import android.hardware.camera2.CameraManager
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.LayerDrawable
@@ -26,7 +24,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.provider.AlarmClock
-import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
@@ -86,7 +83,6 @@ class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val history = ArrayList<String>()
     private var at = 0
-    private var torch = false
     private var afterPermission: (() -> Unit)? = null
     private var swipeFrom = -1f
     private lateinit var picture: ImageView
@@ -250,7 +246,7 @@ class MainActivity : Activity() {
             })
         }
         appsButton = key("apps") { prompt.setText(""); showDrawer(!drawerOpen) }
-        middle = store.buttons.indices.map { i -> key("") { press(i) }.apply { ellipsize = android.text.TextUtils.TruncateAt.END; setOnLongClickListener { choose(i); true } } }
+        middle = store.buttons.indices.map { i -> key("") { press(i) }.apply { ellipsize = android.text.TextUtils.TruncateAt.END; setOnLongClickListener { choose(middleSlots, i); true } } }
         val keys = LinearLayout(this).apply {
             (listOf(appsButton) + middle + key("options") { toggle("options") { options() } })
                 .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), if (i == 0) 5f else 7f).apply { if (i > 0) marginStart = dp(6) }) }
@@ -393,19 +389,29 @@ class MainActivity : Activity() {
         prompt.setText("$q "); prompt.setSelection(prompt.length()); showKeyboard(prompt)
     }
 
-    private fun choose(i: Int) = say { o ->
-        o.addView(text("button ${i + 1}, or type button ${i + 1} <any command or app>", DIM))
-        listOf("today", "timer", "torch", "tasks", "widgets", "web", "call", "text", "remind", "weight", "find", "desk", "clear", "reminders", "alarm").chunked(3).forEach { l ->
-            o.addView(choices(*l.map { Triple(it, store.buttons[i] == it) { setButton(i, it) } }.toTypedArray()))
-        }
+    /** A row of buttons whose commands can be changed: the middle three here, or the four on the front screen. */
+    private inner class Slots(val word: String, val choices: List<String>, val get: () -> List<String>, val set: (List<String>) -> Unit)
+    private val middleSlots = Slots("button", listOf("today", "timer", "torch", "tasks", "widgets", "web", "call", "text", "remind", "weight", "find", "desk", "clear", "reminders", "alarm"), { store.buttons }, { store.buttons = it; nameButtons() })
+    private val frontSlots = Slots("front", Front.choices, { store.frontButtons }, { store.frontButtons = it })
+
+    private fun choose(s: Slots, i: Int) = say { o ->
+        o.addView(text("${s.word} ${i + 1}, or type ${s.word} ${i + 1} <${if (s === frontSlots) "" else "any command or "}app>", DIM))
+        s.choices.chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
     }
 
-    private fun chooseWhich() = say { o ->
+    private fun chooseWhich(s: Slots) = say { o ->
         o.addView(text("which button? You can also long press it", DIM))
-        store.buttons.forEachIndexed { i, q -> o.addView(row("button ${i + 1}", q) { choose(i) }) }
+        s.get().forEachIndexed { i, q -> o.addView(row("${s.word} ${i + 1}", q) { choose(s, i) }) }
     }
 
-    private fun setButton(i: Int, q: String) { store.buttons = store.buttons.mapIndexed { k, o -> if (k == i) q else o }; nameButtons(); tell("button ${i + 1}: $q") }
+    private fun set(s: Slots, i: Int, q: String) {
+        if (s === frontSlots) {
+            val c = understand(q)
+            if (!Front.works(c)) { tell("$q won't work there, because the front screen has no keyboard. Try ${Front.choices.joinToString(", ")} or an app.", WARN); return }
+            if (c is Cmd.Open && apps.find(q).isEmpty()) { tell("Not found: $q", WARN); return }
+        }
+        s.set(s.get().mapIndexed { k, o -> if (k == i) q else o }); tell("${s.word} ${i + 1}: $q")
+    }
 
     // ---- button panels
 
@@ -428,7 +434,8 @@ class MainActivity : Activity() {
             }
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
-            it.addView(row("buttons", store.buttons.joinToString(", ")) { chooseWhich() })
+            it.addView(row("buttons", store.buttons.joinToString(", ")) { chooseWhich(middleSlots) })
+            it.addView(row("front screen", store.frontButtons.joinToString(", ")) { chooseWhich(frontSlots) })
             it.addView(row("app icons", listOf("off", "colour", "green")[store.icons]) { store.icons = (store.icons + 1) % 3; options() })
             it.addView(row("favourites", "change") { favouritesHelp() })
             it.addView(row("desk mode", if (deskByHand) "on" else "off") { deskByHand = !deskByHand; showDesk(); options() })
@@ -580,7 +587,7 @@ class MainActivity : Activity() {
             Cmd.Options -> options()
             Cmd.Tasks -> openSide(notesSide)
             Cmd.Widgets -> openSide(widgetSide)
-            is Cmd.Key -> if (c.command.isEmpty()) chooseWhich() else setButton(c.number - 1, c.command)
+            is Cmd.Key -> (if (c.front) frontSlots else middleSlots).let { if (c.command.isEmpty()) chooseWhich(it) else set(it, c.number - 1, c.command) }
             is Cmd.NewTask -> { store.tasks += Task(false, c.text); tell("task added: ${c.text}") }
             is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
@@ -630,13 +637,7 @@ class MainActivity : Activity() {
     fun uninstall(x: App) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${x.pkg}")).putExtra(Intent.EXTRA_USER, x.user)) }
     fun hideKeyboard() { currentFocus?.clearFocus(); getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(prompt.windowToken, 0) }
 
-    private fun torch() {
-        val m = getSystemService(CameraManager::class.java)
-        try {
-            val id = m.cameraIdList.first { m.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
-            m.setTorchMode(id, !torch); torch = !torch; tell(if (torch) "torch on" else "torch off")
-        } catch (e: Exception) { tell("The torch is not available right now.", WARN) }
-    }
+    private fun torch() = when (Torch.flip(this)) { true -> tell("torch on"); false -> tell("torch off"); null -> tell("The torch is not available right now.", WARN) }
 
     private fun allowed(p: String, again: String): Boolean {
         if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true
@@ -664,30 +665,12 @@ class MainActivity : Activity() {
     private fun agenda(tomorrow: Boolean) {
         val word = if (tomorrow) "tomorrow" else "today"
         if (!allowed(Manifest.permission.READ_CALENDAR, word)) return
-        val day = LocalDate.now().plusDays(if (tomorrow) 1 else 0)
-        val zone = ZoneId.systemDefault()
-        val from = day.atStartOfDay(zone).toInstant().toEpochMilli()
-        val to = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli() - 1
-        val julian = day.toEpochDay() + 2440588
-        val i = CalendarContract.Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from); ContentUris.appendId(it, to) }.build()
-        val found = ArrayList<Triple<Long, String, Uri>>()
-        runCatching {
-            // All-day events are stored in UTC, so they are matched by day number and not by time.
-            contentResolver.query(i, arrayOf(CalendarContract.Instances.EVENT_ID, CalendarContract.Instances.TITLE, CalendarContract.Instances.BEGIN, CalendarContract.Instances.ALL_DAY, CalendarContract.Instances.START_DAY, CalendarContract.Instances.END_DAY),
-                "${CalendarContract.Instances.VISIBLE} = 1", null, null)?.use {
-                while (it.moveToNext()) {
-                    val whole = it.getInt(3) != 0
-                    if (whole && julian !in it.getLong(4)..it.getLong(5)) continue
-                    found += Triple(if (whole) -1 else it.getLong(2), it.getString(1).orEmpty().ifBlank { "(no title)" }, ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, it.getLong(0)))
-                }
-            }
-        }.onFailure { tell("The calendar could not be read.", WARN); return }
+        val found = Agenda.read(this, LocalDate.now().plusDays(if (tomorrow) 1 else 0))
+        if (found == null) { tell("The calendar could not be read.", WARN); return }
         if (found.isEmpty()) { tell("Nothing on $word."); return }
         say { o ->
             o.addView(text(word, DIM))
-            found.sortedBy { it.first }.forEach { (at, name, uri) ->
-                o.addView(row((if (at < 0) "all day" else at.coerceAtLeast(from).let { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it)) }) + " " + name) { start(Intent(Intent.ACTION_VIEW, uri)) })
-            }
+            found.forEach { e -> o.addView(row(e.time + " " + e.title) { start(Intent(Intent.ACTION_VIEW, e.uri)) }) }
         }
     }
 
@@ -827,6 +810,7 @@ class MainActivity : Activity() {
             move <app> <folder>
             hide <app>, unhide
             button 1 <command>   choose what buttons 1 to 3 do
+            front 1 <command>    the same for the front screen
             options, setup, version
         """.trimIndent()
     }
