@@ -2,16 +2,13 @@ package local.clilauncher
 
 import android.annotation.SuppressLint
 import android.content.pm.ShortcutInfo
-import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
-import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
-import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -24,7 +21,6 @@ class Drawer(private val a: MainActivity, private val apps: Apps, private val st
     private class Letter(val c: Char) : Item
     private class Folder(val name: String, val size: Int, val open: Boolean) : Item
     private class One(val app: App, val indent: Boolean) : Item
-    private class Tiles(val apps: List<App>) : Item
     private class Actions(val app: App, val shortcuts: List<ShortcutInfo>) : Item
 
     private val count = a.text("", DIM)
@@ -83,20 +79,17 @@ class Drawer(private val a: MainActivity, private val apps: Apps, private val st
 
         items = buildList {
             if (q.isNotEmpty() || !store.byFolder) {
-                if (store.icons > 0) tiles(shown)
-                else {
-                    var c: Char? = null
-                    for (x in shown) {
-                        if (q.isEmpty() && letter(x) != c) { c = letter(x); add(Letter(c)) }
-                        add(One(x, false)); actions(x)
-                    }
+                var c: Char? = null
+                for (x in shown) {
+                    if (q.isEmpty() && letter(x) != c) { c = letter(x); add(Letter(c)) }
+                    add(One(x, false)); actions(x)
                 }
             } else {
                 val shut = store.closedFolders
                 for ((name, inside) in shown.groupBy { it.folder }.toSortedMap()) {
                     add(Folder(name, inside.size, name !in shut))
                     if (name in shut) continue
-                    if (store.icons > 0) tiles(inside) else inside.forEach { add(One(it, true)); actions(it) }
+                    inside.forEach { add(One(it, true)); actions(it) }
                 }
             }
         }
@@ -108,7 +101,6 @@ class Drawer(private val a: MainActivity, private val apps: Apps, private val st
     }
 
     private fun mark(b: android.widget.TextView, on: Boolean) { b.background = pressable(on); b.setTextColor(if (on) HI else FG); b.isSelected = on }
-    private fun MutableList<Item>.tiles(l: List<App>) = l.chunked(4).forEach { r -> add(Tiles(r)); r.forEach { actions(it) } }
     private fun MutableList<Item>.actions(x: App) { if (held?.key == x.key) add(Actions(x, apps.shortcuts(x).take(6))) }
     private fun hold(x: App): Boolean { held = if (held?.key == x.key) null else x; refresh(); return true }
     private fun badge(x: App) = counts[x.pkg to x.user]
@@ -118,30 +110,18 @@ class Drawer(private val a: MainActivity, private val apps: Apps, private val st
         is Folder -> a.row((if (i.open) "- " else "+ ") + i.name + "/", i.size.toString()) {
             store.closedFolders = if (i.open) store.closedFolders + i.name else store.closedFolders - i.name; refresh()
         }
-        is One -> a.row(i.app.label, badge(i.app)?.toString() ?: "", indent = if (i.indent) 32 else 8) { a.open(i.app) }.apply { setOnLongClickListener { hold(i.app) } }
-        is Tiles -> LinearLayout(a).apply {
-            i.apps.forEach { addView(tile(it), LayoutParams(0, WRAP, 1f)) }
-            repeat(4 - i.apps.size) { addView(View(a), LayoutParams(0, 1, 1f)) }
-        }
+        is One -> one(i)
         is Actions -> actionView(i)
     }
 
-    private fun tile(x: App) = a.column().apply {
-        gravity = Gravity.CENTER_HORIZONTAL; setPadding(a.dp(2), a.dp(8), a.dp(2), a.dp(8)); background = pressable(); contentDescription = x.label
-        val icon = ImageView(a)
-        addView(FrameLayout(a).apply {
-            addView(icon, FrameLayout.LayoutParams(a.dp(48), a.dp(48), Gravity.CENTER))
-            badge(x)?.let { n ->
-                addView(a.text(n.toString(), FG, 13f).apply {
-                    setPadding(a.dp(5), 0, a.dp(5), 0); background = a.outline().apply { setColor(Color.BLACK); setStroke(a.dp(1), FG) }
-                }, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END))
-            }
-        }, LayoutParams(a.dp(60), a.dp(52)))
-        addView(a.text(x.label, FG, 13f).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END; gravity = Gravity.CENTER })
+    /** The same list with or without icons, so that nothing moves when they are switched on. */
+    private fun one(i: One) = a.row(i.app.label, badge(i.app)?.toString() ?: "", indent = if (i.indent) 32 else 8) { a.open(i.app) }.apply {
+        setOnLongClickListener { hold(i.app) }
+        if (store.icons == 0) return@apply
         val green = store.icons == 2
-        if (green) icon.background = a.outline().apply { cornerRadius = a.dp(14).toFloat() }
-        loader.execute { val d = runCatching { apps.icon(x, green) }.getOrNull(); main.post { icon.setImageDrawable(d) } }
-        setOnClickListener { a.open(x) }; setOnLongClickListener { hold(x) }
+        val icon = ImageView(a).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; if (green) background = a.outline().apply { cornerRadius = a.dp(9).toFloat() } }
+        addView(icon, 0, LayoutParams(a.dp(32), a.dp(32)).apply { marginEnd = a.dp(12) })
+        loader.execute { val d = runCatching { apps.icon(i.app, green) }.getOrNull(); main.post { icon.setImageDrawable(d) } }
     }
 
     private fun actionView(i: Actions): View {

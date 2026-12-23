@@ -42,8 +42,9 @@ class Store(c: Context) {
     var widgets get() = list("widgets").map { Widget(it.substringBefore('|').toInt(), it.substringAfter('|').toInt()) }; set(v) = save("widgets", v.map { "${it.id}|${it.height}" })
     /** Widget id to its share of the panel's width in percent. Kept apart from [widgets] so that 1.3.0 can still read that. */
     var widgetWidths get() = map("widgetWidths"); set(v) = save("widgetWidths", v)
-    /** What the second button under the prompt does. */
-    var button get() = p.getString("button", "today")!!; set(v) = p.edit().putString("button", v).apply()
+    /** What the three middle buttons under the prompt do. 1.4.0 only had the first, under its own name, which is still kept up to date. */
+    var buttons get() = list("buttons").takeIf { it.size == 3 } ?: listOf(p.getString("button", "today")!!, "timer", "torch")
+        set(v) { save("buttons", v); p.edit().putString("button", v[0]).apply() }
     /** A widget part way through being added, or 0. */
     var pendingWidget get() = p.getInt("pendingWidget", 0); set(v) = p.edit().putInt("pendingWidget", v).apply()
     /** id to "milliseconds|what" */

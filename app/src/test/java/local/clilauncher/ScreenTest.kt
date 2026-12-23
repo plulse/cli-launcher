@@ -161,16 +161,18 @@ class ScreenTest {
     }
 
     @Test fun iconsToggle() {
-        type("icons"); settle(); shot("icons"); assertEquals(1, Store(app).icons); assertTrue(a.drawerOpen)
+        type("icons"); settle(); shot("icons"); assertTrue("still a list, with its letters: ${texts()}", texts().containsAll(listOf("c", "calculator", "calendar"))); assertTrue(find("calendar")!!.let { IntArray(2).also(it::getLocationInWindow) }[1] > find("calculator")!!.let { IntArray(2).also(it::getLocationInWindow) }[1]); assertEquals(1, Store(app).icons); assertTrue(a.drawerOpen)
         tap("colour"); settle(); assertEquals(2, Store(app).icons); shot("green")
         tap("green"); assertEquals(0, Store(app).icons)
     }
 
-    @Test fun swipeUpOpensTheDrawer() {
+    @Test fun swipeUpBringsUpTheKeyboard() {
         val v = a.window.decorView; val x = v.width / 2f; val y = v.height * .6f
         fun touch(k: Int, y: Float) = a.dispatchTouchEvent(MotionEvent.obtain(0, 0, k, x, y, 0))
         touch(MotionEvent.ACTION_DOWN, y); touch(MotionEvent.ACTION_MOVE, y - 200); touch(MotionEvent.ACTION_UP, y - 400); settle()
-        assertTrue(a.drawerOpen)
+        assertFalse(a.drawerOpen); assertTrue(prompt.hasFocus())
+        assertTrue(shadowOf(app.getSystemService(android.view.inputmethod.InputMethodManager::class.java)).isSoftInputVisible)
+        tap("apps"); assertTrue(a.drawerOpen)
     }
 
     @Test fun setupAppearsWhenAccessIsMissing() {
@@ -393,12 +395,17 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         tap("done"); open(); type("widgets"); assertEquals("kept after a restart", 1, Store(app).widgets.size); assertFalse("widget not available" in texts())
     }
 
-    @Test fun secondButtonCanBeChanged() {
-        target("today").performLongClick(); settle(); shot("second"); tap("weight"); assertTrue("weight" in texts())
+    @Test fun middleButtonsCanBeChanged() {
+        target("today").performLongClick(); settle(); shot("choose-button"); tap("weight"); assertTrue("weight" in texts())
         tap("weight"); assertEquals("weight ", prompt.text.toString()); prompt.setText("")
         type("button spotify"); tap("spotify"); assertEquals("opening spotify", a.answer)
         type("button tasks"); repeat(2) { tap("tasks"); assertEquals("notes", a.sideOpen); back(); assertEquals(null, a.sideOpen) }
-        open(); assertTrue("remembered", "tasks" in texts())
+        target("torch").performLongClick(); settle(); tap("reminders"); type("button 2 spotify"); type("version"); shot("buttons")
+        open(); assertEquals("remembered", listOf("tasks", "spotify", "reminders"), Store(app).buttons); assertTrue("${texts()}", texts().takeLast(5) == listOf("apps", "tasks", "spotify", "reminders", "options"))
+        tap("options"); tap("buttons"); tap("button 3"); tap("timer"); tap("timer"); assertTrue("the timer choices open", "30" in texts()); tap("timer"); assertFalse("30" in texts())
+        assertTrue(type("button 4 today").startsWith("Use: button 1, 2 or 3"))
+        // Someone coming from 1.4.0 keeps the one button they chose.
+        app.getSharedPreferences("cli", 0).edit().remove("buttons").putString("button", "weight").commit(); assertEquals(listOf("weight", "timer", "torch"), Store(app).buttons)
     }
 
     @Test fun pictureStaysStillBehindAMovingSidebar() {
@@ -445,7 +452,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
     }
 
     @Test fun smallerScreenStillFits() {
-        RuntimeEnvironment.setQualifiers("w360dp-h640dp-420dpi"); open(); type("apps"); shot("small")
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp-420dpi"); Store(app).buttons = List(3) { "reminders" }; open(); type("apps"); shot("small")
         val edge = a.window.decorView.width
         fun walk(v: View) { val p = IntArray(2).also { v.getLocationInWindow(it) }; if (v.isShown) assertTrue("$v", p[0] + v.width <= edge); if (v is ViewGroup) (0 until v.childCount).forEach { walk(v.getChildAt(it)) } }
         walk(a.window.decorView)

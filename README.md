@@ -5,7 +5,7 @@ A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7
 - `app/src/main/java/local/clilauncher/`: `MainActivity` (home and prompt), `Drawer`, `Apps`, `Notes` (notifications), `Timer`, `CoverWidget` and `CoverActivity` (front screen widget and full page), `Store` (settings), `Logic` (sums, search, commands).
 - Two editions: `full`, and `basic` without notification access. Play Protect blocks `full` when it is installed from a download, so install that one with `adb install -r`.
 - `Work.kt` there holds unit conversion, plate weight and reading times. `Shell.kt` holds the Shizuku commands.
-- `Sides.kt` there holds the two side panels: notes and tasks on the left, widgets on the right. The second button under the prompt runs any command (`button <command>`).
+- `Sides.kt` there holds the two side panels: notes and tasks on the left, widgets on the right. The three middle buttons under the prompt run any command (`button 2 <command>`).
 - `Extras.kt` there holds the background picture and music controls.
 - `design/mockup.html`: the design it was built from. Earlier versions are in the git history.
 - `./release.sh 1.0.1 "What changed"`: test, build, commit and tag.

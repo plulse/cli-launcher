@@ -82,7 +82,7 @@ class MainActivity : Activity() {
     private lateinit var hits: LinearLayout
     private lateinit var prompt: EditText
     private lateinit var appsButton: TextView
-    private lateinit var spare: TextView
+    private lateinit var middle: List<TextView>
     private val main = Handler(Looper.getMainLooper())
     private val history = ArrayList<String>()
     private var at = 0
@@ -250,11 +250,12 @@ class MainActivity : Activity() {
             })
         }
         appsButton = key("apps") { prompt.setText(""); showDrawer(!drawerOpen) }
-        spare = key(store.button.substringBefore(' ')) { pressSpare() }.apply { ellipsize = android.text.TextUtils.TruncateAt.END; setOnLongClickListener { chooseSpare(); true } }
+        middle = store.buttons.indices.map { i -> key("") { press(i) }.apply { ellipsize = android.text.TextUtils.TruncateAt.END; setOnLongClickListener { choose(i); true } } }
         val keys = LinearLayout(this).apply {
-            listOf(appsButton, spare, key("timer") { toggle("timer") { timers() } }, key("torch") { torch() }, key("options") { toggle("options") { options() } })
-                .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), if (k.text.length > 5) 1.3f else 1f).apply { if (i > 0) marginStart = dp(6) }) }
+            (listOf(appsButton) + middle + key("options") { toggle("options") { options() } })
+                .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), if (i == 0) 5f else 7f).apply { if (i > 0) marginStart = dp(6) }) }
         }
+        nameButtons()
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
             addView(text("> ")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -375,25 +376,36 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---- the button you can choose
+    // ---- the three buttons you can choose
+
+    private fun nameButtons() = middle.zip(store.buttons).forEach { (b, q) ->
+        b.text = q.substringBefore(' ')
+        b.layoutParams = (b.layoutParams as LinearLayout.LayoutParams).apply { weight = b.text.length.coerceIn(5, 9).toFloat() }
+    }
 
     /** A command that needs more typing goes into the prompt. Anything else runs straight away. */
-    private fun pressSpare() {
-        val q = store.button
+    private fun press(i: Int) {
+        val q = store.buttons[i]
+        if (q == "timer") { toggle(q) { timers() }; return }
         if (drawerOpen) showDrawer(false)
         if (showing == q) { say {}; return }
         if (understand(q) !is Cmd.Usage && q !in listOf("web", "call", "note")) { run(q); if (q in listOf("today", "tomorrow", "reminders")) showing = q; return }
         prompt.setText("$q "); prompt.setSelection(prompt.length()); showKeyboard(prompt)
     }
 
-    private fun chooseSpare() = say { o ->
-        o.addView(text("second button, or type button <any command or app>", DIM))
-        listOf("today", "tasks", "widgets", "web", "call", "text", "remind", "weight", "find", "desk", "clear", "reminders").chunked(3).forEach { l ->
-            o.addView(choices(*l.map { Triple(it, store.button == it) { setSpare(it) } }.toTypedArray()))
+    private fun choose(i: Int) = say { o ->
+        o.addView(text("button ${i + 1}, or type button ${i + 1} <any command or app>", DIM))
+        listOf("today", "timer", "torch", "tasks", "widgets", "web", "call", "text", "remind", "weight", "find", "desk", "clear", "reminders", "alarm").chunked(3).forEach { l ->
+            o.addView(choices(*l.map { Triple(it, store.buttons[i] == it) { setButton(i, it) } }.toTypedArray()))
         }
     }
 
-    private fun setSpare(q: String) { store.button = q; spare.text = q.substringBefore(' '); tell("second button: $q") }
+    private fun chooseWhich() = say { o ->
+        o.addView(text("which button? You can also long press it", DIM))
+        store.buttons.forEachIndexed { i, q -> o.addView(row("button ${i + 1}", q) { choose(i) }) }
+    }
+
+    private fun setButton(i: Int, q: String) { store.buttons = store.buttons.mapIndexed { k, o -> if (k == i) q else o }; nameButtons(); tell("button ${i + 1}: $q") }
 
     // ---- button panels
 
@@ -416,7 +428,7 @@ class MainActivity : Activity() {
             }
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
-            it.addView(row("second button", store.button) { chooseSpare() })
+            it.addView(row("buttons", store.buttons.joinToString(", ")) { chooseWhich() })
             it.addView(row("app icons", listOf("off", "colour", "green")[store.icons]) { store.icons = (store.icons + 1) % 3; options() })
             it.addView(row("favourites", "change") { favouritesHelp() })
             it.addView(row("desk mode", if (deskByHand) "on" else "off") { deskByHand = !deskByHand; showDesk(); options() })
@@ -457,7 +469,7 @@ class MainActivity : Activity() {
         askToNotify()
     }
 
-    /** Swipe up from the bottom of the home panels opens the drawer. */
+    /** Swiping up on the home panels brings up the keyboard, ready to type. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         // Below the panels is the prompt, where a sideways drag moves the cursor.
         val top = IntArray(2).also { lower.getLocationInWindow(it) }[1]
@@ -470,7 +482,7 @@ class MainActivity : Activity() {
             MotionEvent.ACTION_UP -> if (swipeFrom >= 0 && swipeFrom - e.y > dp(70)) {
                 swipeFrom = -1f
                 super.dispatchTouchEvent(MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL })
-                showDrawer(true); return true
+                showKeyboard(prompt); return true
             }
         }
         return super.dispatchTouchEvent(e)
@@ -568,7 +580,7 @@ class MainActivity : Activity() {
             Cmd.Options -> options()
             Cmd.Tasks -> openSide(notesSide)
             Cmd.Widgets -> openSide(widgetSide)
-            is Cmd.Key -> if (c.command.isEmpty()) chooseSpare() else setSpare(c.command)
+            is Cmd.Key -> if (c.command.isEmpty()) chooseWhich() else setButton(c.number - 1, c.command)
             is Cmd.NewTask -> { store.tasks += Task(false, c.text); tell("task added: ${c.text}") }
             is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
@@ -814,7 +826,7 @@ class MainActivity : Activity() {
             alias <word> = <app>, unalias <word>
             move <app> <folder>
             hide <app>, unhide
-            button <command>     choose the second button
+            button 1 <command>   choose what buttons 1 to 3 do
             options, setup, version
         """.trimIndent()
     }

@@ -13,13 +13,13 @@ import android.view.View
 import android.widget.RemoteViews
 
 /** The front screen. It shows app names and counts only, because it can be seen while locked. */
-open class CoverWidget : AppWidgetProvider() {
+class CoverWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, m: AppWidgetManager, ids: IntArray) = m.updateAppWidget(ids, views(c))
 
     companion object {
         fun update(c: Context) {
             val m = AppWidgetManager.getInstance(c) ?: return
-            val ids = m.getAppWidgetIds(ComponentName(c, CoverWidget::class.java)) + m.getAppWidgetIds(ComponentName(c, CoverWidgetLarge::class.java))
+            val ids = m.getAppWidgetIds(ComponentName(c, CoverWidget::class.java))
             if (ids.isNotEmpty()) m.updateAppWidget(ids, views(c))
         }
 
@@ -75,6 +75,3 @@ open class CoverWidget : AppWidgetProvider() {
         fun label(c: Context, pkg: String) = runCatching { c.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)) }.toString().lowercase() }.getOrDefault(pkg)
     }
 }
-
-/** The same widget, asking Samsung for more room. Kept separate in case its size is refused. */
-class CoverWidgetLarge : CoverWidget()
