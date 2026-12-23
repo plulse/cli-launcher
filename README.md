@@ -7,6 +7,7 @@ A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7
 - `design/mockup.html`: the design it was built from. Earlier versions are in the git history.
 - `./release.sh 1.0.1 "What changed"`: test, build, commit and tag.
 - `./undo.sh 1.0.0 1.0.3`: release the code of 1.0.0 again as 1.0.3.
+- To publish: push `main`, then in GitHub open Actions > Release > Run workflow. It needs the `SIGNING_KEY` secret, which is `tar cz release.jks signing.properties | base64 -w0`.
 
 Android won't install a lower build number over a higher one, or an APK signed with a different key. So an undo is a new build, the number in `BUILD` only goes up, and the signing key (`release.jks` and `signing.properties`, never committed) must be kept safe.
 
