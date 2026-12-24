@@ -320,4 +320,29 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         assertTrue("brighter than the icons' filter", up > seen(Apps.GREEN, rgb(10, 165, 70)) + 25)
         val page = seen(Apps.INVERTED, rgb(243, 246, 251)); val faint = seen(Apps.INVERTED, rgb(170, 175, 180)); assertTrue("$page $faint", page < 25 && faint > 125 && seen(Apps.INVERTED, rgb(30, 60, 120)) > 200)
     }
+
+    private fun device(address: String, name: String, level: Int, here: Boolean = true): android.bluetooth.BluetoothDevice {
+        val d = app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter.getRemoteDevice(address)
+        shadowOf(d).apply { setName(name); setAlias(name); setBatteryLevel(level); setConnected(here) }; return d
+    }
+    private fun changed(action: String) { app.sendBroadcast(Intent(action)); settle() }
+
+    @Test fun bluetoothBatteries() {
+        val b = shadowOf(app.getSystemService(android.bluetooth.BluetoothManager::class.java).adapter); b.setEnabled(true)
+        val buds = device("00:11:22:33:44:01", "Sample Buds", 64); val watch = device("00:11:22:33:44:02", "Sample watch with a long name", 90)
+        val mouse = device("00:11:22:33:44:03", "Mouse", -1); val away = device("00:11:22:33:44:04", "Speaker", 50, false)
+        b.setBondedDevices(setOf(watch, buds, mouse, away))
+        shadowOf(app).denyPermissions(android.Manifest.permission.BLUETOOTH_CONNECT); open()
+        val phone = MainActivity::class.java.getDeclaredField("battery").apply { isAccessible = true }
+        fun phoneShown() = (phone.get(a) as android.view.View).isShown
+        assertTrue("without permission the phone's level stays", phoneShown() && "Sample Buds" !in texts())
+        type("options"); tap("bluetooth batteries"); assertEquals(android.Manifest.permission.BLUETOOTH_CONNECT, shadowOf(a).lastRequestedPermission.requestedPermissions.single())
+        shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT); a.onRequestPermissionsResult(2, arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), intArrayOf(0))
+        soon("Sample Buds"); assertTrue("64%" in texts() && "90%" in texts() && "Sample watch with a long name" in texts()); assertFalse("Mouse" in texts() || "Speaker" in texts() || phoneShown())
+        type("clear"); shot("gear-two")
+        shadowOf(watch).setConnected(false); shadowOf(buds).setBatteryLevel(63); changed("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"); soon("63%"); assertFalse("90%" in texts()); shot("gear-one")
+        type("options"); tap("bluetooth batteries"); soon("switched off") { phoneShown() }; tap("bluetooth batteries"); soon("63%")
+        shadowOf(buds).setConnected(false); changed(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED); soon("back to the phone") { phoneShown() }
+        shadowOf(buds).setConnected(true); b.setEnabled(false); changed(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED); assertTrue(phoneShown())
+    }
 }

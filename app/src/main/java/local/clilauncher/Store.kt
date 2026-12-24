@@ -78,6 +78,8 @@ class Store(c: Context) {
     /** AnkiDroid's id for the chosen deck, or 0. */
     var deck get() = p.getLong("deck", 0); set(v) = p.edit().putLong("deck", v).apply()
     /** Whether a card's sounds start by themselves while studying. The play buttons are always there. */
+    /** Show connected Bluetooth devices in the battery box, in place of the phone. */
+    var gear get() = p.getBoolean("gear", true); set(v) = p.edit().putBoolean("gear", v).apply()
     var deckSounds get() = p.getBoolean("deckSounds", true); set(v) = p.edit().putBoolean("deckSounds", v).apply()
     var deckImages get() = p.getBoolean("deckImages", true); set(v) = p.edit().putBoolean("deckImages", v).apply()
 }

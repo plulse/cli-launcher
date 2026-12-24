@@ -30,6 +30,7 @@ import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.text.Editable
 import android.text.InputType
+import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.KeyEvent
@@ -71,6 +72,9 @@ class MainActivity : Activity() {
     private lateinit var date: TextView
     private lateinit var battery: TextView
     private lateinit var bar: Bar
+    private lateinit var phonePower: LinearLayout
+    private lateinit var gearPower: LinearLayout
+    private lateinit var gears: Gears
     private lateinit var timer: TextView
     private lateinit var notes: LinearLayout
     private lateinit var favourites: LinearLayout
@@ -128,7 +132,7 @@ class MainActivity : Activity() {
             deskClock.text = clock.text; deskDate.text = date.text
             deskTimer.text = "timer ${timer.text}"; deskTimer.setTextColor(if (end in 1..now) WARN else FG)
             stayOn()
-            if (now / 60_000 != minute) { minute = now / 60_000; if (pages.page == "anki") anki.minute() }
+            if (now / 60_000 != minute) { minute = now / 60_000; if (pages.page == "anki") anki.minute(); if (resumed && store.gear) gears.look() }
             // Once a second only while a timer runs, otherwise once a minute, to save battery.
             main.postDelayed(this, if (end > now) 1000 - now % 1000 else 60_000 - now % 60_000)
         }
@@ -148,6 +152,7 @@ class MainActivity : Activity() {
         store = Store(this)
         apps = Apps(this, store)
         music = Music(this) { showMusic() }
+        gears = Gears(this) { showGear(it) }
         setContentView(build())
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         apps.watch(changes)
@@ -176,6 +181,7 @@ class MainActivity : Activity() {
         super.onResume()
         NoteFeed.watchers += notesChanged
         registerReceiver(power, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { showBattery(it) }
+        gears.start()
         main.removeCallbacks(tick); tick.run()
         showNotes()
         resumed = true; if (pages.page == "anki") anki.back()
@@ -187,7 +193,7 @@ class MainActivity : Activity() {
         super.onPause()
         resumed = false; anki.quiet(); Sync.watch = null
         NoteFeed.watchers -= notesChanged
-        unregisterReceiver(power)
+        unregisterReceiver(power); gears.stop()
         main.removeCallbacks(tick)
     }
 
@@ -227,7 +233,8 @@ class MainActivity : Activity() {
             setOnClickListener { start(Intent(AlarmClock.ACTION_SHOW_ALARMS)) }
         }
         val pair = LinearLayout(this).apply {
-            val l = panel("battery", battery, bar.apply { layoutParams = LinearLayout.LayoutParams(MATCH, dp(8)).apply { topMargin = dp(4); bottomMargin = dp(4) } })
+            phonePower = column().apply { addView(battery); addView(bar, barSize()) }; gearPower = column().apply { visibility = View.GONE }
+            val l = panel("battery", phonePower, gearPower).apply { setOnClickListener { if (store.gear && !Gears.allowed(context)) askGear() else start(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } }
             val r = panel("timer", timer).apply { setOnClickListener { if (store.timerEnd in 1..System.currentTimeMillis()) { Timer.set(context, 0); tickNow() } } }
             addView(l, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginEnd = dp(5) })
             addView(r, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginStart = dp(5) })
@@ -448,6 +455,7 @@ class MainActivity : Activity() {
             it.addView(row("home panel", store.pages.joinToString(", ")) { choosePages() })
             if ("anki" in store.pages) it.addView(row("deck images", if (store.deckImages) "on" else "off") { store.deckImages = !store.deckImages; anki.refresh(); options() })
             if ("anki" in store.pages) it.addView(row("deck sounds", if (store.deckSounds) "play by themselves" else "on tap") { store.deckSounds = !store.deckSounds; options() })
+            it.addView(row("bluetooth batteries", if (!store.gear) "off" else if (Gears.allowed(this)) "on" else "tap to allow") { if (store.gear && !Gears.allowed(this)) askGear { options() } else { store.gear = !store.gear; gears.look(); options() } })
             it.addView(row("notes file", if (store.syncFile.isEmpty()) "off" else store.syncName) { notesFile() })
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
@@ -552,6 +560,23 @@ class MainActivity : Activity() {
         battery.text = if (i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0) "$pc% charging" else "$pc%"
         bar.part = pc / 100f
     }
+
+    private fun barSize() = LinearLayout.LayoutParams(MATCH, dp(8)).apply { topMargin = dp(4); bottomMargin = dp(4) }
+
+    /** Connected Bluetooth devices take the place of the phone's own battery, which Android's status bar shows anyway. */
+    private fun showGear(all: List<Gear>) {
+        val l = if (store.gear) all else emptyList()
+        phonePower.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE; gearPower.visibility = if (l.isEmpty()) View.GONE else View.VISIBLE
+        gearPower.removeAllViews()
+        l.forEach { g ->
+            gearPower.addView(LinearLayout(this).apply {
+                addView(text(g.name).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(text("${g.level}%").apply { setPadding(dp(8), 0, 0, 0) })
+            })
+            gearPower.addView(Bar(this).apply { part = g.level / 100f }, barSize())
+        }
+    }
+    private fun askGear(then: () -> Unit = {}) = ask(Manifest.permission.BLUETOOTH_CONNECT, "nearby devices, to read their batteries") { gears.look(); then() }
 
     fun showFavourites() {
         CoverWidget.update(this)
