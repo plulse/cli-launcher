@@ -270,6 +270,16 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         FakeAnki.deck = "Core 2k/6k Japanese"; FakeAnki.counts = "[27,1048,10]"; FakeAnki.cards = listOf(Triple(32L, "\u76ee\u7acb\u3064", "x")); open(); soon("show answer"); shot("anki-long-name")
         val v = find("10 new, 27 learning, 1048 due") as TextView; assertEquals(1, v.layout.lineCount); assertEquals(0, v.layout.getEllipsisCount(0)); assertTrue(v.layout.getLineRight(0) <= v.width)
         assertEquals(android.view.Gravity.CENTER_HORIZONTAL, v.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK)
+        // Short cards are up to twice the size, and longer ones shrink to the normal one.
+        fun size(q: String, n: String): Float { FakeAnki.cards = listOf(Triple(40L, q, "x")); open(); soon("show answer"); shot(n)
+            val v = find(CardText.show(q) { null }.toString()) as TextView; val y = v.layout
+            for (i in 0 until y.lineCount - 1) { val e = y.getLineEnd(i); assertTrue("cut inside a word: $q", v.text[e - 1].isWhitespace() || v.text[e - 1].code >= 0x2E80) }
+            for (i in 0 until y.lineCount) assertTrue(y.getLineRight(i) <= v.width)
+            return v.textSize / a.resources.displayMetrics.scaledDensity }
+        assertEquals(34f, size("\u76ee\u7acb\u3064", "anki-size-kanji"), .1f)
+        val some = size("\u5f7c\u5973\u306e\u8d64\u3044\u5e3d\u5b50\u306f\u4eba\u3054\u307f\u306e\u4e2d\u3067\u3082\u3068\u3066\u3082\u76ee\u7acb\u3064\u306e\u3067\u3059\u3050\u306b\u898b\u3064\u304b\u308a\u307e\u3057\u305f\u3002".repeat(2), "anki-size-sentence"); assertTrue("$some", some > 17 && some < 34)
+        val word = size("internationalisation", "anki-size-word"); assertTrue("$word", word > 17 && word < 34)
+        assertEquals(17f, size("The quick brown fox jumps over the lazy dog. ".repeat(9).trim(), "anki-size-long"), .1f)
         FakeAnki.deck = "Work::Steel"; FakeAnki.counts = null
     }
 }

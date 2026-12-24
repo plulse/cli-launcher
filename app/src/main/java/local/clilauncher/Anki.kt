@@ -137,6 +137,7 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
     private class Shown(val card: Card, val question: Part, val answer: List<Part>, val shut: Boolean)
+    private companion object { const val SMALL = 17 }
     private class Part(val text: CharSequence, val sounds: List<String>)
     private val sounds = Sounds(a, { Anki.media(a, it) }) { a.tell("That sound could not be played.", WARN) }
     /** The user has just moved on to the next card here, so its sound may start by itself. Coming home must stay silent. */
@@ -191,7 +192,7 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     }
 
     private fun load(note: String?) {
-        val id = store.deck; val images = store.deckImages; val wide = (width - paddingLeft - paddingRight).takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - a.dp(56))
+        val id = store.deck; val images = store.deckImages; val wide = room()
         if (childCount == 0) addView(a.text("loading...", DIM))
         later({
             val deck = Anki.decks(a).firstOrNull { it.id == id }
@@ -212,6 +213,22 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
             if (deck == null) { store.deck = 0; pick(); return@later }
             if (s == null || s.card.note != shown?.card?.note || s.card.ord != shown?.card?.ord) { turned = false; since = SystemClock.elapsedRealtime(); sounds.stop(); if (acted && s != null) auto(s.question.sounds) }
             acted = false; shown = s; draw(deck, note)
+        }
+    }
+
+    private fun room() = (width - paddingLeft - paddingRight).takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - a.dp(56))
+
+    /** The largest size, up to twice the normal one, at which the words take no more than about three large lines and none is cut in half. */
+    private fun fit(t: android.widget.TextView, wide: Int) {
+        val s = t.text; val spanned = s as? Spanned
+        val pictures = spanned?.getSpans(0, s.length, android.text.style.ImageSpan::class.java)?.sumOf { it.drawable.bounds.height() } ?: 0
+        // Japanese and Chinese may start a new line anywhere, so only other words have to fit whole.
+        val words = Regex("\\S+").findAll(s).filter { w -> w.value.none { it.code >= 0x2E80 } }.map { it.range }.toList()
+        for (size in SMALL * 2 downTo SMALL) {
+            t.textSize = size.toFloat()
+            if (size == SMALL) return
+            val high = android.text.StaticLayout.Builder.obtain(s, 0, s.length, t.paint, wide).build().height - pictures
+            if (high <= SMALL * 2 * 3.6f * resources.displayMetrics.scaledDensity && words.all { android.text.Layout.getDesiredWidth(s, it.first, it.last + 1, t.paint) <= wide }) return
         }
     }
 
@@ -241,7 +258,7 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
         if (s == null) { waiting = true; addView(centred(a.text("Nothing left to study in this deck for now.")).apply { setPadding(0, a.dp(8), 0, a.dp(8)) }); return }
         fun outlined(b: android.widget.TextView) = b.apply { background = android.graphics.drawable.LayerDrawable(arrayOf(pressable(), a.outline())); textSize = 13f }
         fun part(p: Part) {
-            if (p.text.isNotEmpty()) addView(centred(a.text(p.text, FG, 17f)).apply { setPadding(0, a.dp(8), 0, a.dp(8)); setOnClickListener { turn(deck) } })
+            if (p.text.isNotEmpty()) addView(centred(a.text(p.text)).apply { fit(this, room()); setPadding(0, a.dp(8), 0, a.dp(8)); setOnClickListener { turn(deck) } })
             p.sounds.withIndex().chunked(4).forEach { l -> addView(LinearLayout(a).apply { gravity = Gravity.CENTER; l.forEach { (i, n) ->
                 addView(outlined(a.button(if (p.sounds.size > 1) "play ${i + 1}" else "play") { sounds.play(listOf(n)) }).apply { minWidth = a.dp(76) }, LayoutParams(WRAP, WRAP).apply { marginStart = a.dp(3); marginEnd = a.dp(3); topMargin = a.dp(4); bottomMargin = a.dp(6) })
             } }) }
