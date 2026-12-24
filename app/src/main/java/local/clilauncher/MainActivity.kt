@@ -74,6 +74,7 @@ class MainActivity : Activity() {
     private lateinit var bar: Bar
     private lateinit var phonePower: LinearLayout
     private lateinit var gearPower: LinearLayout
+    private lateinit var timerBox: Panel
     private lateinit var gears: Gears
     private lateinit var timer: TextView
     private lateinit var notes: LinearLayout
@@ -236,6 +237,7 @@ class MainActivity : Activity() {
             phonePower = column().apply { addView(battery); addView(bar, barSize()) }; gearPower = column().apply { visibility = View.GONE }
             val l = panel("battery", phonePower, gearPower).apply { setOnClickListener { if (store.gear && !Gears.allowed(context)) askGear() else start(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } }
             val r = panel("timer", timer).apply { setOnClickListener { if (store.timerEnd in 1..System.currentTimeMillis()) { Timer.set(context, 0); tickNow() } } }
+            timerBox = r
             addView(l, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginEnd = dp(5) })
             addView(r, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginStart = dp(5) })
         }
@@ -568,13 +570,24 @@ class MainActivity : Activity() {
         val l = if (store.gear) all else emptyList()
         phonePower.visibility = if (l.isEmpty()) View.VISIBLE else View.GONE; gearPower.visibility = if (l.isEmpty()) View.GONE else View.VISIBLE
         gearPower.removeAllViews()
-        l.forEach { g ->
+        // Two go side by side, and the timer gives up the room it doesn't need. More would leave no room for their names, so they start a new line.
+        l.chunked(2).forEach { two ->
             gearPower.addView(LinearLayout(this).apply {
-                addView(text(g.name).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
-                addView(text("${g.level}%").apply { setPadding(dp(8), 0, 0, 0) })
+                two.forEachIndexed { i, g -> addView(gear(g), LinearLayout.LayoutParams(0, WRAP, 1f).apply { if (i > 0) marginStart = dp(12) }) }
+                if (l.size > 1 && two.size == 1) addView(View(context), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = dp(12) })
             })
-            gearPower.addView(Bar(this).apply { part = g.level / 100f }, barSize())
         }
+        timerBox.layoutParams = (timerBox.layoutParams as LinearLayout.LayoutParams).apply {
+            weight = if (l.size > 1) 0f else 1f
+            width = if (l.size > 1) timer.paint.measureText("00:00:00").toInt() + 1 + timerBox.paddingLeft + timerBox.paddingRight else 0
+        }
+    }
+    private fun gear(g: Gear) = column().apply {
+        addView(LinearLayout(context).apply {
+            addView(text(g.name).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            addView(text("${g.level}%").apply { setPadding(dp(8), 0, 0, 0) })
+        })
+        addView(Bar(context).apply { part = g.level / 100f }, barSize())
     }
     private fun askGear(then: () -> Unit = {}) = ask(Manifest.permission.BLUETOOTH_CONNECT, "nearby devices, to read their batteries") { gears.look(); then() }
 

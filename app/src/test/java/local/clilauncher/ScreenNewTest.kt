@@ -339,8 +339,12 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         type("options"); tap("bluetooth batteries"); assertEquals(android.Manifest.permission.BLUETOOTH_CONNECT, shadowOf(a).lastRequestedPermission.requestedPermissions.single())
         shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT); a.onRequestPermissionsResult(2, arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), intArrayOf(0))
         soon("Sample Buds"); assertTrue("64%" in texts() && "90%" in texts() && "Sample watch with a long name" in texts()); assertFalse("Mouse" in texts() || "Speaker" in texts() || phoneShown())
-        type("clear"); shot("gear-two")
-        shadowOf(watch).setConnected(false); shadowOf(buds).setBatteryLevel(63); changed("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"); soon("63%"); assertFalse("90%" in texts()); shot("gear-one")
+        fun at(s: String) = IntArray(2).also { find(s)!!.getLocationOnScreen(it) }
+        val box = MainActivity::class.java.getDeclaredField("timerBox").apply { isAccessible = true }; fun timerWide() = (box.get(a) as android.view.View).width
+        type("clear"); type("timer 90"); shot("gear-two"); val narrow = timerWide(); val clock = MainActivity::class.java.getDeclaredField("timer").apply { isAccessible = true }.get(a) as android.widget.TextView
+        assertEquals("side by side", at("64%")[1], at("90%")[1]); assertTrue(at("64%")[0] < at("Sample watch with a long name")[0]); assertEquals("the timer still fits: ${clock.text}", 1, clock.lineCount)
+        shadowOf(mouse).setBatteryLevel(20); shadowOf(mouse).setConnected(true); changed("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"); soon("Mouse"); shot("gear-three"); shadowOf(mouse).setBatteryLevel(-1)
+        shadowOf(watch).setConnected(false); shadowOf(buds).setBatteryLevel(63); changed("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"); soon("63%"); assertFalse("90%" in texts()); shot("gear-one"); assertTrue("the timer grows back", timerWide() > narrow * 1.3)
         type("options"); tap("bluetooth batteries"); soon("switched off") { phoneShown() }; tap("bluetooth batteries"); soon("63%")
         shadowOf(buds).setConnected(false); changed(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED); soon("back to the phone") { phoneShown() }
         shadowOf(buds).setConnected(true); b.setEnabled(false); changed(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED); assertTrue(phoneShown())
