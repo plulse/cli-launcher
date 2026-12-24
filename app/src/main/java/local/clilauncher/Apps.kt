@@ -118,11 +118,7 @@ class Apps(private val c: Context, private val store: Store) {
         if (green) {
             val mono = (d as? AdaptiveIconDrawable)?.monochrome
             if (mono != null) d = mono.mutate().apply { setTint(FG) }
-            else d.mutate().colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
-                0f, 0f, 0f, 0f, 0f,
-                .28f, .55f, .09f, 0f, 0f,
-                .08f, .16f, .03f, 0f, 0f,
-                0f, 0f, 0f, 1f, 0f)))
+            else d.mutate().colorFilter = GREEN
         }
         synchronized(icons) { icons[k] = d }
         return d
@@ -138,5 +134,14 @@ class Apps(private val c: Context, private val store: Store) {
             pkg(dialer) ?: label("phone"), pkg(sms) ?: label("messages"), label("tdv") ?: label("tefco"), pkg("com.microsoft.office.outlook"),
             pkg("com.sec.android.app.camera") ?: label("camera"), pkg("com.android.chrome"), pkg("com.google.android.apps.maps"), pkg("com.spotify.music"),
         ).mapNotNull { it?.key }.distinct()
+    }
+
+    companion object {
+        /** Turns any colours into shades of the theme's green. Used for icons and widgets. */
+        val GREEN = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+            0f, 0f, 0f, 0f, 0f,
+            .28f, .55f, .09f, 0f, 0f,
+            .08f, .16f, .03f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f)))
     }
 }

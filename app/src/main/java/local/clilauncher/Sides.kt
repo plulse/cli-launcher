@@ -53,6 +53,7 @@ open class Side(protected val a: MainActivity, val fromLeft: Boolean, private va
 
     open fun refresh() {}
     open fun closed() {}
+    open fun opened() {}
 
     override fun onDraw(g: Canvas) {
         g.drawColor(Color.BLACK)
@@ -107,7 +108,7 @@ class Sides(private val a: MainActivity, private val under: View, private val al
         open = s; edges()
         under.importantForAccessibility = if (s == null) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         for (p in all) if (p === s) { ready(p); slide(p, 0f) } else if (p.visibility == VISIBLE) slide(p, away(p))
-        if (s != old) { a.hideKeyboard(); old?.closed() }
+        if (s != old) { a.hideKeyboard(); old?.closed(); s?.opened() }
     }
 
     private fun slide(s: Side, to: Float) {
@@ -168,8 +169,9 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
     }
     private val kinds = LinearLayout(a)
     private var asNote = false
-    /** The note or task being changed: whether it is a note, and its place in the list. */
-    private var editing: Pair<Boolean, Int>? = null
+    private val book = Notebook(store)
+    /** The id of the note or task being changed. */
+    private var editing: String? = null
     private var undo: Pair<String, () -> Unit>? = null
 
     init {
@@ -179,6 +181,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         addView(kinds)
     }
 
+    override fun opened() = Sync.look(a)
     override fun closed() { undo = null; editing = null; box.setText("") }
 
     private fun add() {
@@ -186,20 +189,16 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         val e = editing
         editing = null; undo = null; box.setText("")
         if (s.isNotEmpty()) {
-            if (e == null) { if (asNote) store.notes += s else store.tasks += Task(false, s) }
-            else if (e.first) store.notes = store.notes.mapIndexed { i, n -> if (i == e.second) s else n }
-            else store.tasks = store.tasks.mapIndexed { i, t -> if (i == e.second) Task(t.done, s) else t }
+            if (e == null) book.add(asNote, s) else book.edit(e, s)
         }
         refresh()
     }
 
-    private fun edit(note: Boolean, i: Int, s: String) { editing = note to i; undo = null; box.setText(s); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
+    private fun edit(i: Item) { editing = i.id; undo = null; box.setText(i.text); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
 
-    /** Forgets any edit too, because the places in the list have moved. */
-    private fun remove(what: String, change: () -> Unit) {
-        val t = store.tasks; val n = store.notes
-        change(); if (editing != null) { editing = null; box.setText("") }
-        undo = what to { store.tasks = t; store.notes = n; undo = null; refresh() }
+    private fun remove(what: String, l: List<Item>) {
+        book.delete(l.map { it.id }); if (l.any { it.id == editing }) { editing = null; box.setText("") }
+        undo = what to { book.restore(l); undo = null; refresh() }
         refresh()
     }
 
@@ -214,19 +213,18 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
 
     override fun refresh() {
         list.removeAllViews(); kinds.removeAllViews()
-        val tasks = store.tasks; val notes = store.notes
+        val tasks = book.tasks; val notes = book.notes
+        Sync.status(a)?.let { t -> list.addView(a.text(t, if (store.syncError.isEmpty()) DIM else WARN, 13f).apply { setPadding(0, 0, 0, a.dp(8)); background = pressable(); setOnClickListener { Sync.check(a) } }) }
         undo?.let { (s, f) -> list.addView(a.row(s, "undo") { f() }) }
         list.addView(a.text("tasks", DIM))
         if (tasks.isEmpty()) list.addView(a.text("Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
-        tasks.withIndex().sortedBy { it.value.done }.forEach { (i, t) ->
-            list.addView(line(if (t.done) "[x] " else "[ ] ", t.text, if (t.done) DIM else FG, { editing = null; undo = null; store.tasks = store.tasks.mapIndexed { k, o -> if (k == i) Task(!o.done, o.text) else o }; refresh() }, { edit(false, i, t.text) }) {
-                remove("deleted task") { store.tasks = store.tasks.filterIndexed { k, _ -> k != i } }
-            })
+        tasks.sortedBy { it.done }.forEach { t ->
+            list.addView(line(if (t.done) "[x] " else "[ ] ", t.text, if (t.done) DIM else FG, { editing = null; undo = null; book.tick(t.id); refresh() }, { edit(t) }) { remove("deleted task", listOf(t)) })
         }
-        if (tasks.any { it.done }) list.addView(a.row("clear ticked") { remove("cleared ticked tasks") { store.tasks = store.tasks.filter { !it.done } } })
+        if (tasks.any { it.done }) list.addView(a.row("clear ticked") { remove("cleared ticked tasks", tasks.filter { it.done }) })
         list.addView(a.line()); list.addView(a.text("notes", DIM).apply { setPadding(0, a.dp(6), 0, 0) })
         if (notes.isEmpty()) list.addView(a.text("No notes yet.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
-        notes.forEachIndexed { i, n -> list.addView(line("${i + 1}. ", n, FG, { edit(true, i, n) }, null) { remove("deleted note") { store.notes = store.notes.filterIndexed { k, _ -> k != i } } }) }
+        notes.forEachIndexed { i, n -> list.addView(line("${i + 1}. ", n.text, FG, { edit(n) }, null) { remove("deleted note", listOf(n)) }) }
 
         val e = editing
         box.hint = if (e != null) "change it" else if (asNote) "new note" else "new task"
@@ -292,9 +290,11 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
             val add = a.button("+ widget") { choosing = true; refresh(); scroll.scrollTo(0, 0) }
             if (store.widgets.isEmpty()) line(add) else line(add, a.button("edit") { editing = true; refresh() })
         } else {
-            if (w == null) keys.addView(a.text("tap a widget to move or resize it", DIM).apply { setPadding(0, 0, 0, a.dp(8)) })
+            if (w == null) keys.addView(a.text("tap a widget to move, resize or colour it", DIM).apply { setPadding(0, 0, 0, a.dp(8)) })
             else {
                 line(a.button("up") { move(w, -1) }, a.button("down") { move(w, 1) }, a.button("remove") { remove(w) })
+                val own = "${w.id}" in store.colourWidgets
+                line(a.button("green", !own) { colour(w, false) }, a.button("full colour", own) { colour(w, true) })
                 line(a.button("narrower") { size(w, wide(w) - 25, w.height) }, a.button("wider") { size(w, wide(w) + 25, w.height) }, a.button("shorter") { size(w, wide(w), w.height - 20) }, a.button("taller") { size(w, wide(w), w.height + 20) })
             }
             line(a.button("done", true) { editing = false; picked = 0; refresh() })
@@ -317,6 +317,8 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
         refresh()
     }
 
+    private fun colour(w: Widget, own: Boolean) { store.colourWidgets = if (own) store.colourWidgets + "${w.id}" else store.colourWidgets - "${w.id}"; refresh() }
+
     /** Side by side for as long as they fit. */
     private fun rows(l: List<Widget>) {
         var row: LinearLayout? = null
@@ -336,6 +338,8 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
             val v = views.getOrPut(w.id) { host.createView(a, w.id, info) }
             (v.parent as? ViewGroup)?.removeView(v)
             addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+            // Drawn as one picture first, so that the filter covers everything the widget shows, now and after it updates.
+            if ("${w.id}" in store.colourWidgets) v.setLayerType(LAYER_TYPE_NONE, null) else v.setLayerType(LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = Apps.GREEN })
             v.updateAppWidgetSize(Bundle(), listOf(SizeF(room() * wide(w) / 100 / a.resources.displayMetrics.density, w.height.toFloat())))
         }
         if (!editing) return@apply
@@ -365,7 +369,7 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
         }, FrameLayout.LayoutParams(a.dp(44), a.dp(44), Gravity.BOTTOM or Gravity.END))
     }
 
-    private fun remove(w: Widget) { store.widgets = store.widgets.filter { it.id != w.id }; store.widgetWidths -= w.id.toString(); views.remove(w.id); host.deleteAppWidgetId(w.id); refresh() }
+    private fun remove(w: Widget) { store.widgets = store.widgets.filter { it.id != w.id }; store.widgetWidths -= w.id.toString(); store.colourWidgets -= w.id.toString(); views.remove(w.id); host.deleteAppWidgetId(w.id); refresh() }
 
     private fun choices() {
         list.addView(a.text("choose an app", DIM))

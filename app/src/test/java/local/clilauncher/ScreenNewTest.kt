@@ -1,0 +1,224 @@
+package local.clilauncher
+
+import android.app.AlarmManager
+import android.app.Notification
+import android.app.role.RoleManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
+import android.content.pm.LauncherApps
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Process
+import android.provider.Settings
+import android.service.notification.StatusBarNotification
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.TextView
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowLauncherApps
+import org.robolectric.shadows.ShadowLooper
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+class ScreenNewTest : Screen() {
+    @Test fun widgetsCanBeAddedArrangedAndRemoved() {
+        val m = shadowOf(android.appwidget.AppWidgetManager.getInstance(app))
+        fun provider(pkg: String, name: String, set: Boolean) = android.appwidget.AppWidgetProviderInfo().apply {
+            provider = ComponentName(pkg, "$pkg.$name"); label = name; minHeight = 110 * app.resources.displayMetrics.density.toInt(); minWidth = 300; initialLayout = R.layout.cover
+            if (set) configure = ComponentName(pkg, "$pkg.Setup")
+            javaClass.getField("providerInfo").set(this, ActivityInfo().apply { packageName = pkg; this.name = "$pkg.$name"; nonLocalizedLabel = name; applicationInfo = app.applicationInfo })
+        }
+        val month = provider("com.samsung.android.calendar", "Month", false); val mail = provider("com.microsoft.office.outlook", "Agenda", false)
+        listOf(month, mail).forEach { m.addInstalledProvidersForProfile(me, it) }
+        // The simulated phone numbers every widget 0, where a real one counts up from 1.
+        fun <T> field(o: Any, n: String) = o.javaClass.getDeclaredField(n).apply { isAccessible = true }.get(o) as T
+        val host = Shadow.extract<org.robolectric.shadows.ShadowAppWidgetHost>(field<Any>(field(a, "widgetSide"), "host"))
+        host.setAppWidgetIdToAllocate(11); type("widgets"); tap("+ widget"); assertTrue("${texts()}", "+ calendar" in texts()); tap("+ calendar"); shot("widgets-choose")
+        tap("month")
+        val ask = shadowOf(a).nextStartedActivityForResult; assertEquals("android.appwidget.action.APPWIDGET_BIND", ask.intent.action)
+        shadowOf(a).receiveResult(ask.intent, android.app.Activity.RESULT_CANCELED, null); settle(); assertEquals(0, Store(app).widgets.size); assertEquals(0, Store(app).pendingWidget)
+        // Stands in for Android's own question, answered with yes.
+        fun allow() { val i = shadowOf(a).nextStartedActivityForResult.intent
+m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it.provider == i.getParcelableExtra("appWidgetProvider", ComponentName::class.java) })
+            shadowOf(a).receiveResult(i, android.app.Activity.RESULT_OK, null); settle() }
+        tap("month"); allow(); assertEquals("${texts()}", 1, Store(app).widgets.size)
+        host.setAppWidgetIdToAllocate(12); tap("+ widget"); tap("+ outlook"); tap("agenda"); allow(); assertEquals(2, Store(app).widgets.size)
+        fun cells(v: View = a.window.decorView): List<View> = if (!v.isShown) emptyList() else if (v.contentDescription in listOf("Month", "Agenda")) listOf(v) else if (v is ViewGroup) (0 until v.childCount).flatMap { cells(v.getChildAt(it)) } else emptyList()
+        // Green unless asked otherwise, one widget at a time, and kept after a restart.
+        fun colourful(i: Int): Boolean { val c = cells()[i].parent as ViewGroup; val v = c.getChildAt(0); val b = Bitmap.createBitmap(c.width, c.height, Bitmap.Config.ARGB_8888)
+            (v as ViewGroup).addView(View(a).apply { setBackgroundColor(0xFFFF8040.toInt()); tag = "paint" }); v.measure(View.MeasureSpec.makeMeasureSpec(c.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(c.height, View.MeasureSpec.EXACTLY)); v.layout(0, 0, c.width, c.height)
+            c.draw(Canvas(b)); v.removeView(v.findViewWithTag("paint")); return android.graphics.Color.red(b.getPixel(c.width / 2, c.height / 2)) > 200 }
+        tap("edit"); assertFalse(colourful(0)); cells()[0].performClick(); settle(); shot("widgets-colour"); tap("full colour"); assertTrue(colourful(0)); assertFalse("only that one", colourful(1)); assertEquals(setOf("11"), Store(app).colourWidgets)
+        tap("green"); assertFalse(colourful(0)); tap("full colour"); val h = Store(app).widgets[0]; tap("taller"); assertEquals(h.height + 20, Store(app).widgets[0].height)
+        tap("narrower"); tap("narrower"); assertEquals("50", Store(app).widgetWidths["${h.id}"])
+        // Drag the corner: sideways must resize and not close the panel.
+        val full = cells()[1].width; val grip = a.window.decorView.findViewWithTag<View>("resize"); val at = IntArray(2).also { grip.getLocationInWindow(it) }; val t0 = android.os.SystemClock.uptimeMillis()
+        fun touch(k: Int, dx: Float, dy: Float) { a.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + 50, k, at[0] + 20 + dx, at[1] + 20 + dy, 0)) }
+        val before = Store(app).widgets[0].height; val d = a.resources.displayMetrics.density
+        touch(MotionEvent.ACTION_DOWN, 0f, 0f); for (i in 1..5) touch(MotionEvent.ACTION_MOVE, full * .05f * i, 20 * d * i); touch(MotionEvent.ACTION_UP, full * .25f, 100 * d); settle()
+        assertEquals("widgets", a.sideOpen); assertEquals("75", Store(app).widgetWidths["${h.id}"]); assertEquals((before + 100).toDouble(), Store(app).widgets[0].height.toDouble(), 2.0)
+        tap("narrower"); cells()[0].performClick(); settle(); cells()[1].performClick(); settle(); tap("narrower"); tap("narrower"); shot("widgets-edit")
+        fun left(v: View) = IntArray(2).also { v.getLocationInWindow(it) }
+        assertEquals("two halves share a row", left(cells()[0])[1], left(cells()[1])[1]); assertTrue(left(cells()[1])[0] >= left(cells()[0])[0] + cells()[0].width)
+        cells()[1].performClick(); settle(); cells()[0].performClick(); settle(); tap("down"); assertEquals(h.id, Store(app).widgets[1].id); tap("remove"); assertEquals(12, Store(app).widgets.single().id); assertTrue(Store(app).colourWidgets.isEmpty()); assertFalse("its width goes too", "${h.id}" in Store(app).widgetWidths)
+        tap("done"); open(); type("widgets"); assertEquals("kept after a restart", 1, Store(app).widgets.size); assertFalse("widget not available" in texts())
+    }
+
+    @Test fun middleButtonsCanBeChanged() {
+        target("today").performLongClick(); settle(); shot("choose-button"); tap("weight"); assertTrue("weight" in texts())
+        tap("weight"); assertEquals("weight ", prompt.text.toString()); prompt.setText("")
+        type("button spotify"); tap("spotify"); assertEquals("opening spotify", a.answer)
+        type("button tasks"); repeat(2) { tap("tasks"); assertEquals("notes", a.sideOpen); back(); assertEquals(null, a.sideOpen) }
+        target("torch").performLongClick(); settle(); tap("reminders"); type("button 2 spotify"); type("version"); shot("buttons")
+        open(); assertEquals("remembered", listOf("tasks", "spotify", "reminders"), Store(app).buttons); assertTrue("${texts()}", texts().takeLast(5) == listOf("apps", "tasks", "spotify", "reminders", "options"))
+        tap("options"); tap("buttons"); tap("button 3"); tap("timer"); tap("timer"); assertTrue("the timer choices open", "30" in texts()); tap("timer"); assertFalse("30" in texts())
+        assertTrue(type("button 4 today").startsWith("Use: button 1 to 3"))
+        // Someone coming from 1.4.0 keeps the one button they chose.
+        app.getSharedPreferences("cli", 0).edit().remove("buttons").putString("button", "weight").commit(); assertEquals(listOf("weight", "timer", "torch"), Store(app).buttons)
+    }
+
+    @Test fun pictureStaysStillBehindAMovingSidebar() {
+        a.useImage(picture()); settle(); settle(); type("transparency 100"); type("transparency sidebars 100"); prompt.setText("")
+        val v = a.window.decorView; val t0 = android.os.SystemClock.uptimeMillis(); val y = v.height * 6 / 10
+        fun look(): Int { val b = Bitmap.createBitmap(v.width, v.height, Bitmap.Config.ARGB_8888); v.draw(Canvas(b)); return b.getPixel(v.width / 10, y) }
+        val still = look()
+        fun at(k: Int, p: Float) { a.dispatchTouchEvent(MotionEvent.obtain(t0, t0 + (p * 1000).toLong(), k, v.width * p, v.height * .3f, 0)); settle() }
+        at(MotionEvent.ACTION_DOWN, .2f); for (p in listOf(.3f, .5f, .7f)) { at(MotionEvent.ACTION_MOVE, p); if (p > .4f) assertEquals("at $p", still, look()) }
+        shot("moving"); at(MotionEvent.ACTION_UP, .9f)
+    }
+
+    @Test fun optionsPanel() { tap("options"); shot("options"); tap("app icons"); assertEquals(1, Store(app).icons) }
+
+    @Test fun coverWidgetDraws() {
+        type("timer 10")
+        // The size and density of the widget on the Flip 7's front screen, measured from a photo of it.
+        RuntimeEnvironment.setQualifiers("w462dp-h511dp-land-320dpi"); val w = 832; val h = 742
+        val v = CoverWidget.views(app).apply(app, FrameLayout(app))
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
+        shot("cover", v)
+        assertEquals("2", v.findViewById<TextView>(R.id.count2).text.toString())
+        // The widget is not on a screen here, so look at every text it holds.
+        fun held(x: View): List<String> = when (x) { is TextView -> listOf(x.text.toString()); is ViewGroup -> (0 until x.childCount).flatMap { held(x.getChildAt(it)) }; else -> emptyList() }
+        val t = held(v)
+        assertTrue("$t", t.containsAll(listOf("phone", "tdv", "outlook", "spotify")))
+        fun low(x: View): Int = if (x.visibility != View.VISIBLE) 0 else x.bottom + 0.coerceAtLeast(if (x is ViewGroup) (0 until x.childCount).maxOfOrNull { low(x.getChildAt(it)) - x.height } ?: 0 else 0)
+        assertTrue("everything fits: ${low(v)}", low(v) <= h)
+        assertFalse("private text must stay off the front screen: $t", t.any { "Sample" in it })
+    }
+
+    @Test fun coverPageFillsTheFrontScreen() {
+        RuntimeEnvironment.setQualifiers("w462dp-h511dp-land-320dpi")
+        val made = Robolectric.buildActivity(CoverActivity::class.java).setup(); val c = made.get(); val v = c.window.decorView; settle(); shot("cover-page", v)
+        val t = texts(v); assertTrue("$t", t.containsAll(listOf("phone", "spotify", "prev", "play", "next", "5 min", "close")))
+        assertEquals(BuildConfig.NOTES, "Sample: quote" in t)
+        fun press(s: String) { var x = find(s, v) ?: error("no $s in ${texts(v)}"); while (!x.hasOnClickListeners()) x = x.parent as View; x.performClick(); settle() }
+        press("5 min"); assertTrue(Store(app).timerEnd > 0); assertTrue("stop" in texts(v)); press("stop"); assertEquals(0L, Store(app).timerEnd)
+        press("spotify"); assertEquals("com.spotify.music", shadowOf(c).nextStartedActivity.component!!.packageName)
+        // Locked: counts only, and an app opens only after unlocking.
+        val k = shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)); k.setKeyguardLocked(true); made.stop().start(); settle(); shot("cover-locked", v)
+        assertTrue("${texts(v)}", texts(v).none { "Sample" in it }); press("spotify"); assertEquals(null, shadowOf(c).nextStartedActivity)
+        press("close"); assertTrue(c.isFinishing)
+    }
+
+    @Test fun frontButtonsCanBeChanged() {
+        assertEquals("front 1: torch", type("front 1 torch")); assertEquals("front 4: spotify", type("front 4 spotify")); type("front 3 tasks")
+        assertTrue(type("front 2 weight").startsWith("weight won't work there")); assertTrue(type("front 5 torch").startsWith("Use: front 1 to 4")); assertTrue(type("front 2 zzz").startsWith("Not found"))
+        tap("options"); tap("front screen"); tap("front 2"); shot("front-choose"); tap("today"); assertEquals(listOf("torch", "today", "tasks", "spotify"), Store(app).frontButtons)
+        type("task order plate"); shadowOf(app).grantPermissions(android.Manifest.permission.READ_CALENDAR)
+        val day = java.time.LocalDate.now(); val j = day.toEpochDay() + 2440588
+        fake("com.android.calendar", arrayOf(1L, "Sample: site visit", day.atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), 0, j, j))
+        RuntimeEnvironment.setQualifiers("w462dp-h511dp-land-320dpi")
+        val made = Robolectric.buildActivity(CoverActivity::class.java).setup(); val c = made.get(); val v = c.window.decorView; settle()
+        fun hit(s: String): View { var x = find(s, v) ?: error("no $s in ${texts(v)}"); while (!x.hasOnClickListeners()) x = x.parent as View; return x }
+        fun press(s: String) { hit(s).performClick(); settle() }
+        press("today"); assertTrue("${texts(v)}", "09:00 Sample: site visit" in texts(v)); shot("front-today", v); press("back"); assertTrue("phone" in texts(v))
+        press("tasks"); press("[ ] order plate"); assertTrue(Store(app).tasks.single().done); press("back")
+        press("spotify"); settle(); assertTrue("${texts(v)}", texts(v).none { "Not found" in it || "can't" in it })
+        hit("torch").performLongClick(); settle(); shot("front-long", v); press("timer 10"); assertTrue("10 min" in texts(v)); press("10 min"); assertTrue("stop" in texts(v)); press("stop")
+        // Locked, anything private waits for the phone to be unlocked, and going to sleep puts it away.
+        press("today"); made.stop().start(); settle(); assertFalse("09:00 Sample: site visit" in texts(v))
+        shadowOf(app.getSystemService(android.app.KeyguardManager::class.java)).setKeyguardLocked(true)
+        press("today"); assertFalse("09:00 Sample: site visit" in texts(v)); press("tasks"); assertTrue(texts(v).none { "order plate" in it })
+        press("close"); assertTrue(c.isFinishing)
+    }
+
+    @Test fun smallerScreenStillFits() {
+        RuntimeEnvironment.setQualifiers("w360dp-h640dp-420dpi"); Store(app).buttons = List(3) { "reminders" }; open(); type("apps"); shot("small")
+        val edge = a.window.decorView.width
+        fun walk(v: View) { val p = IntArray(2).also { v.getLocationInWindow(it) }; if (v.isShown) assertTrue("$v", p[0] + v.width <= edge); if (v is ViewGroup) (0 until v.childCount).forEach { walk(v.getChildAt(it)) } }
+        walk(a.window.decorView)
+    }
+
+    @Test fun ankiPageStudiesADeck() {
+        anki(Triple(11, q1, "$q1<hr id=answer>350 MPa [sound:a.mp3]"), Triple(12, q2, q2.replace("[...]", "7850 kg/m\u00b3")))
+        tap("options"); tap("home panel"); shot("panels"); tap("[ ] anki"); assertEquals(listOf("favourites", "anki"), Store(app).pages)
+        tap("tap to allow AnkiDroid"); assertEquals(Anki.ALLOW, shadowOf(a).lastRequestedPermission.requestedPermissions.single())
+        shadowOf(app).grantPermissions(Anki.ALLOW); a.onRequestPermissionsResult(2, arrayOf(Anki.ALLOW), intArrayOf(0)); settle()
+        soon("Work / Steel"); assertTrue("choose a deck" in texts()); shot("anki-decks"); tap("Work / Steel"); type("version"); soon("show answer"); shot("anki-question")
+        assertEquals(listOf("1", "7"), FakeAnki.asked); assertTrue("${texts()}", "Yield strength of Grade 350?" in texts()); assertTrue("4 new, 1 learning, 2 due".let { it.replace("4 new", "2 new").replace("2 due", "4 due") } in texts())
+        assertFalse("350 MPa [sound]" in texts()); tap("show answer"); shot("anki-answer"); assertTrue("${texts()}", "350 MPa [sound]" in texts())
+        tap("good\n1d"); soon("show answer"); assertEquals(listOf(11L to 3), FakeAnki.graded); assertTrue("next card, face down: ${texts()}", "show answer" in texts() && texts().any { "[picture]" in it }); shot("anki-cloze")
+        assertTrue("says how to see pictures", "pictures need Shizuku" in texts())
+        // It is still there after leaving and coming back, and after a restart.
+        open(); soon("show answer"); assertTrue("${texts()}", texts().any { it.startsWith("Density of steel is [...]") })
+        // The card was answered in AnkiDroid meanwhile, so this grade must not land on another one.
+        tap("show answer"); FakeAnki.cards = listOf(Triple(13L, "Newest", "Newest")); tap("easy\n4d"); soon("Newest"); assertEquals(1, FakeAnki.graded.size); assertTrue("${texts()}", "Newest" in texts() && texts().any { "grade was not used" in it })
+        tap("show answer"); tap("again\n<1m"); soon("Nothing left to study in this deck for now."); assertTrue("Nothing left to study in this deck for now." in texts()); shot("anki-done")
+    }
+
+    @Test fun deckPicturesShowAndCanBeTurnedOff() {
+        anki(Triple(12, q2, q2)); shadowOf(app).grantPermissions(Anki.ALLOW)
+        val f = File(android.os.Environment.getExternalStorageDirectory(), "AnkiDroid/collection.media/beam one.png").apply { parentFile!!.mkdirs() }
+        Bitmap.createBitmap(200, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366CC.toInt()) }.let { b -> f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+        Store(app).apply { pages = listOf("anki"); deck = 7 }; open(); soon("show answer"); shot("anki-picture")
+        fun drawn() = texts().single { it.startsWith("Density") }.contains('\uFFFC')
+        assertTrue("${texts()}", drawn()); assertFalse("pictures need Shizuku" in texts())
+        tap("options"); tap("deck images"); assertFalse(Store(app).deckImages); soon("no picture") { !drawn() }; assertTrue(texts().any { "[picture]" in it }); assertFalse("pictures need Shizuku" in texts())
+        assertEquals(null, Anki.picture(app, "../../secret.png"))
+        // With one page a swipe on it opens the sidebar, as before.
+        flick(.2f, .9f); assertEquals("notes", a.sideOpen)
+    }
+
+    @Test fun swipingTheBoxChangesPage() {
+        install("AnkiDroid", Anki.PKG); Store(app).pages = listOf("favourites", "anki"); open()
+        assertTrue("phone" in texts()); flick(.8f, .3f); assertEquals("anki", Store(app).page); assertEquals(null, a.sideOpen); assertFalse("phone" in texts()); assertTrue("tap to allow AnkiDroid" in texts())
+        flick(.8f, .3f); assertEquals("favourites", Store(app).page); flick(.3f, .8f); assertEquals("anki", Store(app).page); flick(.3f, .8f); assertTrue("phone" in texts())
+        flick(.5f, .52f); assertTrue("too short a swipe does nothing", "phone" in texts()); target("phone").performClick(); settle(); assertEquals("opening phone", a.answer)
+        pull(.2f, .9f, .08f); assertEquals("elsewhere the sidebars still open", "notes", a.sideOpen); back()
+        tap("options"); tap("home panel"); tap("[x] anki"); tap("[x] favourites"); assertEquals("One has to stay on.", a.answer); assertEquals(listOf("favourites"), Store(app).pages)
+    }
+
+    @Test fun missingAnkiDroidIsSaid() { Store(app).pages = listOf("anki"); open(); assertTrue("AnkiDroid is not installed." in texts()) }
+
+    @Test fun notesFileIsSetUpInOptions() {
+        SyncTest.Cloud.file = File.createTempFile("cloud", ".json"); SyncTest.Cloud.offline = false; SyncTest.Cloud.lose = false
+        Robolectric.buildContentProvider(SyncTest.Cloud::class.java).create("cloud.test"); type("note check welds")
+        tap("options"); shot("options"); tap("notes file"); shot("notes-file"); tap("new file")
+        val i = shadowOf(a).nextStartedActivityForResult.intent; assertEquals(Intent.ACTION_CREATE_DOCUMENT, i.action); assertEquals("cli-notes.json", i.getStringExtra(Intent.EXTRA_TITLE))
+        shadowOf(a).receiveResult(i, android.app.Activity.RESULT_OK, Intent().setData(android.net.Uri.parse("content://cloud.test/document/1"))); settle()
+        assertTrue("check welds" in SyncTest.Cloud.file.readText()); ShadowLooper.idleMainLooper(21, TimeUnit.SECONDS); settle()
+        assertTrue("${texts()}", texts().any { it.startsWith("cli-notes.json saved, checked") }); shot("notes-file-on")
+        type("task order plate"); type("tasks"); settle(); shot("notes-synced"); assertTrue(texts().any { "cli-notes.json" in it })
+        SyncTest.Cloud.offline = true; ShadowLooper.idleMainLooper(30, TimeUnit.SECONDS); settle(); Sync.check(app); settle(); shot("notes-offline"); assertTrue("${texts()}", texts().any { it.startsWith("not saved to cli-notes.json") }); Sync.forget(app)
+    }
+}

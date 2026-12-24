@@ -12,7 +12,8 @@ data class Widget(val id: Int, val height: Int)
  * to read what a newer one saved, so that undoing an update keeps the user's settings.
  */
 class Store(c: Context) {
-    private val p = c.applicationContext.getSharedPreferences("cli", Context.MODE_PRIVATE)
+    val context: Context = c.applicationContext
+    private val p = context.getSharedPreferences("cli", Context.MODE_PRIVATE)
 
     private fun list(k: String) = JSONArray(p.getString(k, "[]")).let { a -> List(a.length()) { a.getString(it) } }
     private fun save(k: String, v: Collection<String>) = p.edit().putString(k, JSONArray(v).toString()).apply()
@@ -42,7 +43,9 @@ class Store(c: Context) {
     var widgets get() = list("widgets").map { Widget(it.substringBefore('|').toInt(), it.substringAfter('|').toInt()) }; set(v) = save("widgets", v.map { "${it.id}|${it.height}" })
     /** Widget id to its share of the panel's width in percent. Kept apart from [widgets] so that 1.3.0 can still read that. */
     var widgetWidths get() = map("widgetWidths"); set(v) = save("widgetWidths", v)
-    /** The same for the front screen's full page, where close is always the fifth. */
+    /** Ids of the widgets shown in their own colours. The rest are green. */
+    var colourWidgets get() = list("colourWidgets").toSet(); set(v) = save("colourWidgets", v)
+    /** What the front screen's full page has at the bottom, where close is always the fifth. */
     var frontButtons get() = list("frontButtons").takeIf { it.size == 4 } ?: listOf("prev", "play", "next", "timer 5"); set(v) = save("frontButtons", v)
     /** What the three middle buttons under the prompt do. 1.4.0 only had the first, under its own name, which is still kept up to date. */
     var buttons get() = list("buttons").takeIf { it.size == 3 } ?: listOf(p.getString("button", "today")!!, "timer", "torch")
@@ -53,4 +56,22 @@ class Store(c: Context) {
     var reminders get() = map("reminders"); set(v) = save("reminders", v)
     /** When the timer ends, in wall clock milliseconds. 0 is off. */
     var timerEnd get() = p.getLong("timerEnd", 0); set(v) = p.edit().putLong("timerEnd", v).apply()
+    /** Every note and task with its id and times. [notes] and [tasks] are always written with it, for older versions. */
+    val items get() = p.getString("items", "")!!
+    fun saveItems(l: List<Item>) = p.edit().putString("items", Notebook.write(l))
+        .putString("notes", JSONArray(Notebook.live(l, true).map { it.text }).toString())
+        .putString("tasks", JSONArray(Notebook.live(l, false).map { (if (it.done) "x" else "-") + it.text }).toString()).apply()
+    /** The file notes are saved to, or empty. */
+    var syncFile get() = p.getString("syncFile", "")!!; set(v) = p.edit().putString("syncFile", v).apply()
+    var syncName get() = p.getString("syncName", "")!!; set(v) = p.edit().putString("syncName", v).apply()
+    var syncError get() = p.getString("syncError", "")!!; set(v) = p.edit().putString("syncError", v).apply()
+    /** When the file was last seen to hold everything. */
+    var syncSaved get() = p.getLong("syncSaved", 0); set(v) = p.edit().putLong("syncSaved", v).apply()
+    var syncDirty get() = p.getBoolean("syncDirty", false); set(v) = p.edit().putBoolean("syncDirty", v).apply()
+    /** What the last box on the home screen holds, in swiping order, and which one is showing. */
+    var pages get() = list("pages").filter { it in Pages.ALL }.ifEmpty { listOf("favourites") }; set(v) = save("pages", v)
+    var page get() = p.getString("page", "")!!; set(v) = p.edit().putString("page", v).apply()
+    /** AnkiDroid's id for the chosen deck, or 0. */
+    var deck get() = p.getLong("deck", 0); set(v) = p.edit().putLong("deck", v).apply()
+    var deckImages get() = p.getBoolean("deckImages", true); set(v) = p.edit().putBoolean("deckImages", v).apply()
 }

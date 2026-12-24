@@ -6,6 +6,8 @@ A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7
 - Two editions: `full`, and `basic` without notification access. Play Protect blocks `full` when it is installed from a download, so install that one with `adb install -r`.
 - `Work.kt` there holds unit conversion, plate weight and reading times. `Shell.kt` holds the Shizuku commands.
 - `Sides.kt` there holds the two side panels: notes and tasks on the left, widgets on the right. The three middle buttons under the prompt run any command (`button 2 <command>`), and so do four on the front screen's full page (`front 2 <command>`).
+- `Pages.kt` there is the last box on the home screen, which holds favourites, Anki or both, and swipes between them. `Anki.kt` shows and grades the current card of a deck through AnkiDroid's own interface. AnkiDroid gives out only the names of pictures, so they are read through Shizuku, or directly from an old style `AnkiDroid` folder with All files access.
+- `Notebook.kt` there holds notes and tasks, each with an id and the time it last changed, so that copies from two devices can be joined. `Sync.kt` keeps them in step with one JSON file the user picks, such as in a cloud drive. The launcher itself never goes online.
 - `Extras.kt` there holds the background picture and music controls.
 - `design/mockup.html`: the design it was built from. Earlier versions are in the git history.
 - `./release.sh 1.0.1 "What changed"`: test, build, commit and tag.

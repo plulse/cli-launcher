@@ -188,11 +188,9 @@ class CoverActivity : Activity() {
     }
 
     private fun tasks(): Unit = instead("tasks") { o ->
-        val l = store.tasks
+        val book = Notebook(store); val l = book.tasks
         if (l.isEmpty()) o.addView(text("nothing to do"))
-        l.withIndex().sortedBy { it.value.done }.forEach { (i, t) ->
-            o.addView(row((if (t.done) "[x] " else "[ ] ") + t.text, indent = 0) { store.tasks = store.tasks.mapIndexed { k, x -> if (k == i) Task(!x.done, x.text) else x }; tasks() })
-        }
+        l.sortedBy { it.done }.forEach { t -> o.addView(row((if (t.done) "[x] " else "[ ] ") + t.text, indent = 0) { book.tick(t.id); tasks() }) }
     }
 
     /** Finding an app by name means reading the whole list, so it is done off the main thread. */

@@ -59,7 +59,8 @@ fun Context.line() = View(this).apply { setBackgroundColor(DARK); layoutParams =
 fun Context.outline() = GradientDrawable().apply { setStroke(dp(1), DARK) }
 
 /** A box with its title set into the top edge. */
-class Panel(c: Context, private val title: String) : LinearLayout(c) {
+open class Panel(c: Context, title: String) : LinearLayout(c) {
+    var title = title; set(v) { field = v; invalidate() }
     private val edge = Paint().apply { color = DARK; style = Paint.Style.STROKE; strokeWidth = c.dp(1).toFloat() }
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = DIM; typeface = c.hack; textSize = 14 * c.resources.displayMetrics.scaledDensity }
     private val fill = Paint().apply { color = Color.TRANSPARENT }

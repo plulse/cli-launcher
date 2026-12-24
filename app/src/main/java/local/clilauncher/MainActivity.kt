@@ -74,6 +74,8 @@ class MainActivity : Activity() {
     private lateinit var timer: TextView
     private lateinit var notes: LinearLayout
     private lateinit var favourites: LinearLayout
+    private lateinit var anki: AnkiPage
+    private lateinit var pages: Pages
     private lateinit var out: LinearLayout
     private lateinit var outScroll: ScrollView
     private lateinit var hits: LinearLayout
@@ -85,6 +87,8 @@ class MainActivity : Activity() {
     private var at = 0
     private var afterPermission: (() -> Unit)? = null
     private var swipeFrom = -1f
+    private var resumed = false
+    private var minute = 0L
     private lateinit var picture: ImageView
     private lateinit var lower: LinearLayout
     private val panels = ArrayList<Panel>()
@@ -124,6 +128,7 @@ class MainActivity : Activity() {
             deskClock.text = clock.text; deskDate.text = date.text
             deskTimer.text = "timer ${timer.text}"; deskTimer.setTextColor(if (end in 1..now) WARN else FG)
             stayOn()
+            if (now / 60_000 != minute) { minute = now / 60_000; if (pages.page == "anki") anki.minute() }
             // Once a second only while a timer runs, otherwise once a minute, to save battery.
             main.postDelayed(this, if (end > now) 1000 - now % 1000 else 60_000 - now % 60_000)
         }
@@ -154,6 +159,8 @@ class MainActivity : Activity() {
 
     /** A sideways drag that belongs to something inside a side panel, not to the panel. */
     fun holdSides() = sides.hold()
+    /** The same for a swipe up. */
+    fun holdSwipe() { swipeFrom = -1f }
 
     override fun onStart() {
         super.onStart()
@@ -163,7 +170,7 @@ class MainActivity : Activity() {
     }
     override fun onStop() { super.onStop(); foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop(); widgetSide.stop() }
 
-    override fun onDestroy() { apps.unwatch(changes); Shell.forget(); super.onDestroy() }
+    override fun onDestroy() { apps.unwatch(changes); anki.close(); Shell.forget(); super.onDestroy() }
 
     override fun onResume() {
         super.onResume()
@@ -171,11 +178,14 @@ class MainActivity : Activity() {
         registerReceiver(power, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { showBattery(it) }
         main.removeCallbacks(tick); tick.run()
         showNotes()
+        resumed = true; if (pages.page == "anki") anki.back()
+        Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (showing == "notes file") notesFile() }; Sync.retry(this)
         if (setupShowing) setup()
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false; Sync.watch = null
         NoteFeed.watchers -= notesChanged
         unregisterReceiver(power)
         main.removeCallbacks(tick)
@@ -222,9 +232,11 @@ class MainActivity : Activity() {
             addView(l, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginEnd = dp(5) })
             addView(r, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginStart = dp(5) })
         }
+        anki = AnkiPage(this, store)
+        pages = Pages(this, store, mapOf("favourites" to favourites, "anki" to anki)) { if (it == "anki" && resumed) anki.back() }.apply { panels += this; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) } }
         home = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            addView(column().apply { setPadding(dp(6), 0, dp(6), 0); addView(panel("clock", top)); addView(pair); if (BuildConfig.NOTES) addView(panel("notifications", notes)); addView(panel("favourites", favourites)) })
+            addView(column().apply { setPadding(dp(6), 0, dp(6), 0); addView(panel("clock", top)); addView(pair); if (BuildConfig.NOTES) addView(panel("notifications", notes)); addView(pages) })
         }
         drawer = Drawer(this, apps, store).apply { visibility = View.GONE; setPadding(dp(6), 0, dp(6), 0) }
         val screens = FrameLayout(this).apply { addView(home, FrameLayout.LayoutParams(MATCH, MATCH)); addView(buildDesk(), FrameLayout.LayoutParams(MATCH, MATCH)); addView(drawer, FrameLayout.LayoutParams(MATCH, MATCH)) }
@@ -360,6 +372,7 @@ class MainActivity : Activity() {
     override fun onActivityResult(code: Int, result: Int, i: Intent?) {
         super.onActivityResult(code, result, i)
         if (code == 4 && result == RESULT_OK) i?.data?.let { useImage(it) }
+        if ((code == NEW_FILE || code == OLD_FILE) && result == RESULT_OK) i?.data?.let { if (runCatching { Sync.use(this, it) }.isSuccess) notesFile() else tell("That app does not let its files be kept open. Try another place.", WARN) }
         if (code == WidgetSide.BIND || code == WidgetSide.SET_UP) widgetSide.result(code, result)
     }
 
@@ -432,6 +445,9 @@ class MainActivity : Activity() {
                 it.addView(choices(Triple("less", false) { store.sideTransparency -= 10; showBackground(); options() }, Triple("${store.sideTransparency}%", false) {}, Triple("more", false) { store.sideTransparency += 10; showBackground(); options() }))
                 it.addView(row("change picture") { pickImage() })
             }
+            it.addView(row("home panel", store.pages.joinToString(", ")) { choosePages() })
+            if ("anki" in store.pages) it.addView(row("deck images", if (store.deckImages) "on" else "off") { store.deckImages = !store.deckImages; anki.refresh(); options() })
+            it.addView(row("notes file", if (store.syncFile.isEmpty()) "off" else store.syncName) { notesFile() })
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
             it.addView(row("buttons", store.buttons.joinToString(", ")) { chooseWhich(middleSlots) })
@@ -443,6 +459,31 @@ class MainActivity : Activity() {
             it.addView(text("version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}", DIM).apply { setPadding(dp(8), dp(6), 0, 0) })
         }
         showing = "options"
+    }
+
+    private fun choosePages(): Unit = say { o ->
+        o.addView(text("last box on the home screen. With more than one, swipe on the box to change it", DIM))
+        val l = store.pages
+        Pages.ALL.forEach { n -> o.addView(row("${if (n in l) "[x]" else "[ ]"} $n") {
+            if (l == listOf(n)) { tell("One has to stay on.", WARN); return@row }
+            store.pages = if (n in l) l - n else l + n
+            if (n !in l) store.page = n
+            pages.refresh(); choosePages()
+        }) }
+        if ("anki" in l) o.addView(row("anki deck", "change") { say {}; store.page = "anki"; pages.refresh(); anki.pick() })
+    }
+
+    /** Where the notes are kept besides this phone. The system's own file picker offers the cloud drives that are installed. */
+    private fun notesFile() {
+        say { o ->
+            val s = Sync.status(this)
+            o.addView(text(s ?: "Keep notes and tasks in a file too, such as in a Filen folder. In the next screen, pick the cloud drive from its menu.", if (store.syncError.isEmpty()) DIM else WARN))
+            fun pick(i: Intent, code: Int) { @Suppress("DEPRECATION") try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), code) } catch (e: Exception) { tell("Could not open the file picker.", WARN) } }
+            o.addView(row("new file") { pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "cli-notes.json"), NEW_FILE) })
+            o.addView(row("use one I already have") { pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), OLD_FILE) })
+            if (s != null) { o.addView(row("check now") { Sync.check(this) }); o.addView(row("stop using it", "keeps both copies") { Sync.forget(this); notesFile() }) }
+        }
+        showing = "notes file"
     }
 
     private fun favouritesHelp() = tell("To add: long press an app in the drawer, or type fav <app>.\nTo move or remove: long press it in favourites, or type unfav <app>.")
@@ -581,14 +622,14 @@ class MainActivity : Activity() {
             Cmd.Unhide -> { store.hidden = emptySet(); showFavourites(); tell("all apps shown") }
             Cmd.Torch -> torch()
             Cmd.Clear -> if (!BuildConfig.NOTES) tell("This is the basic edition, which has no notifications.", WARN) else if (notesAllowed()) { NoteFeed.dismiss(NoteFeed.groups.flatMap { it.items }); tell("notifications cleared") } else tell("Notification access is off. Type setup.", WARN)
-            Cmd.Notes -> tell(store.notes.mapIndexed { i, n -> "${i + 1}. $n" }.joinToString("\n").ifEmpty { "No notes yet. Type note <text>." })
+            Cmd.Notes -> tell(Notebook(store).notes.mapIndexed { i, n -> "${i + 1}. ${n.text}" }.joinToString("\n").ifEmpty { "No notes yet. Type note <text>." })
             Cmd.Setup -> setup()
             Cmd.Version -> tell("CLI Launcher ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}, ${BuildConfig.FLAVOR}")
             Cmd.Options -> options()
             Cmd.Tasks -> openSide(notesSide)
             Cmd.Widgets -> openSide(widgetSide)
             is Cmd.Key -> (if (c.front) frontSlots else middleSlots).let { if (c.command.isEmpty()) chooseWhich(it) else set(it, c.number - 1, c.command) }
-            is Cmd.NewTask -> { store.tasks += Task(false, c.text); tell("task added: ${c.text}") }
+            is Cmd.NewTask -> { Notebook(store).add(false, c.text); tell("task added: ${c.text}") }
             is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
             is Cmd.Agenda -> agenda(c.tomorrow)
@@ -606,8 +647,8 @@ class MainActivity : Activity() {
             is Cmd.Favourite -> withApp(c.app) { favourite(it, c.on) }
             Cmd.TimerOff -> { Timer.set(this, 0); tickNow(); tell("timer off") }
             is Cmd.Timer -> setTimer(c.minutes)
-            is Cmd.Note -> { store.notes = store.notes + c.text; tell("saved: ${c.text}") }
-            is Cmd.NoteDelete -> store.notes.let { n -> if (c.number in 1..n.size) { store.notes = n.filterIndexed { i, _ -> i != c.number - 1 }; tell("deleted: ${n[c.number - 1]}") } else tell("There is no note ${c.number}.", WARN) }
+            is Cmd.Note -> { Notebook(store).add(true, c.text); tell("saved: ${c.text}") }
+            is Cmd.NoteDelete -> Notebook(store).let { b -> val n = b.notes; if (c.number in 1..n.size) { b.delete(listOf(n[c.number - 1].id)); tell("deleted: ${n[c.number - 1].text}") } else tell("There is no note ${c.number}.", WARN) }
             is Cmd.Call -> person(c.who, "call ${c.who}") { start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", it, null))) }
             is Cmd.Web -> if (!start(Intent(Intent.ACTION_WEB_SEARCH).putExtra(SearchManager.QUERY, c.query), quiet = true)) start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(c.query))))
             is Cmd.Alias -> withApp(c.app) { store.aliases = store.aliases + (c.word to it.key); tell("${c.word} now finds ${it.label}") }
@@ -639,10 +680,13 @@ class MainActivity : Activity() {
 
     private fun torch() = when (Torch.flip(this)) { true -> tell("torch on"); false -> tell("torch off"); null -> tell("The torch is not available right now.", WARN) }
 
+    private var without = ""
     private fun allowed(p: String, again: String): Boolean {
         if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true
-        afterPermission = { run(again) }; requestPermissions(arrayOf(p), 2); return false
+        ask(p, if (p == Manifest.permission.READ_CALENDAR) "your calendar" else "contacts. You can still type a number") { run(again) }; return false
     }
+    /** Asks for a permission, then goes on, or says it needs [what]. */
+    fun ask(p: String, what: String, then: () -> Unit) { without = what; afterPermission = then; requestPermissions(arrayOf(p), 2) }
 
     /** Finds a number and hands it on. The dialler or message app opens filled in, and pressing send or call is left to the user. */
     private fun person(who: String, command: String, use: (String) -> Unit) {
@@ -748,11 +792,17 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Asks Shizuku for permission by running a command that does nothing. */
+    fun allowShell(then: () -> Unit) = Shell.run(this, listOf("true")) { r ->
+        if (isDestroyed) return@run
+        when (r) { Shell.OK -> then(); Shell.NOT_RUNNING -> tell("Start Shizuku first. AnkiDroid keeps its pictures where other apps can't read them.", WARN); Shell.REFUSED -> tell("Allow CLI Launcher in the Shizuku app, then try again.", WARN); else -> tell("That did not work: $r", WARN) }
+    }
+
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
         super.onRequestPermissionsResult(code, p, r)
         val ok = r.firstOrNull() == PackageManager.PERMISSION_GRANTED
         if (code == 1 && !ok) tell("Without notifications, timers and reminders can't alert you.", WARN)
-        if (code == 2) afterPermission?.let { afterPermission = null; if (ok) it() else tell("That needs permission for ${if (p.firstOrNull() == Manifest.permission.READ_CALENDAR) "your calendar" else "contacts. You can still type a number"}.", WARN) }
+        if (code == 2) afterPermission?.let { afterPermission = null; if (ok) it() else tell("That needs permission for $without.", WARN) }
     }
 
     // ---- setup
@@ -777,6 +827,8 @@ class MainActivity : Activity() {
     private fun askHome(i: Intent) { try { startActivityForResult(i, 3) } catch (e: Exception) { start(Intent(Settings.ACTION_HOME_SETTINGS)) } }
 
     companion object {
+        private const val NEW_FILE = 7
+        private const val OLD_FILE = 8
         val HELP = """
             <app>                open it
             <app> <shortcut>     such as outlook new
