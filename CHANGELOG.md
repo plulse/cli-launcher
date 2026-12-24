@@ -1,3 +1,6 @@
+## 1.7.1 (build 12), 2026-12-24
+Anki cards are centred, short ones are up to twice the size, and long deck names no longer hide the counts. Green widgets made for a light screen have their shades inverted, and edit mode has an invert button. There is only one edition from now on.
+
 ## 1.7.0 (build 11), 2026-12-24
 Notes and tasks can be kept in a file in a cloud drive such as Filen, joined safely with changes from other devices. The last box on the home screen can hold favourites, Anki or both, and swipes between them. The Anki panel shows and grades the current card of a deck through AnkiDroid, with pictures and sounds. Widgets are green unless set to full colour.
 
