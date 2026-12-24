@@ -95,6 +95,8 @@ object CardText {
         .cut("\\[\\[type:.*?]]").cut("\\[anki:tts.*?\\[/anki:tts]").cut("\\[anki:play.*?]", "[speech]")
         .cut("<rp\\b.*?</rp>").cut("<rt\\b[^>]*>(.*?)</rt>", "($1)")
         .cut("</t[dh]>", "&nbsp; ").cut("</tr>", "<br>").cut("<hr\\b[^>]*>", "<br>--------<br>")
+        // Indents and bullets at the margin don't suit centred text, so a list becomes lines that start with a dot.
+        .cut("<li\\b[^>]*>", "<br>• ").cut("</li>").cut("<[uo]l\\b[^>]*>").cut("</[uo]l>", "<br>").cut("</?(blockquote|center|dl|dt|dd)\\b[^>]*>", "<br>")
         .cut("\\\\[()\\[\\]]")
         .cut("<span\\b[^>]*\\bclass\\s*=\\s*[\"']?cloze\\b[^>]*>", "<span style=\"color:$BRIGHT\">")
 
@@ -118,6 +120,10 @@ object CardText {
         s.getSpans(0, s.length, ForegroundColorSpan::class.java).forEach { if (it.foregroundColor != HI) s.removeSpan(it) }
         s.getSpans(0, s.length, BackgroundColorSpan::class.java).forEach { s.removeSpan(it) }
         s.getSpans(0, s.length, URLSpan::class.java).forEach { s.removeSpan(it) }
+        s.getSpans(0, s.length, android.text.style.AlignmentSpan::class.java).forEach { s.removeSpan(it) }
+        // Many cards join their words with spaces that forbid a new line, which would then cut words in half at the edge.
+        for (i in s.length - 1 downTo 0) when (s[i]) { '\u00a0', '\u202f' -> s.replace(i, i + 1, " "); '\u2060', '\ufeff' -> s.delete(i, i + 1) }
+        for (i in s.length - 3 downTo 0) if (s[i] == '\n' && s[i + 1] == '\n' && s[i + 2] == '\n') s.delete(i, i + 1)
         var from = 0; var to = s.length
         while (from < to && s[from].isWhitespace()) from++
         while (to > from && s[to - 1].isWhitespace()) to--
@@ -209,6 +215,8 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
         }
     }
 
+    private fun centred(t: android.widget.TextView) = t.apply { gravity = Gravity.CENTER_HORIZONTAL }
+
     private fun scaled(b: ByteArray, wide: Int): Drawable? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(b, 0, b.size, o)
@@ -223,15 +231,19 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
 
     private fun draw(deck: Deck, note: String?) {
         removeAllViews()
-        addView(a.row(deck.name.substringAfterLast("::"), "${deck.new} new, ${deck.learning} learning, ${deck.due} due", indent = 0) { pick() }.apply { contentDescription = "${deck.name}, change deck" })
-        note?.let { addView(a.text(it, WARN)) }
+        // On two lines, so that a long name can't push the counts off the side.
+        addView(a.column().apply {
+            minimumHeight = a.dp(44); setPadding(0, a.dp(4), 0, a.dp(4)); background = pressable(); contentDescription = "${deck.name}, change deck"; setOnClickListener { pick() }
+            addView(centred(a.text(deck.name.substringAfterLast("::")))); addView(centred(a.text("${deck.new} new, ${deck.learning} learning, ${deck.due} due", DIM, 13f)))
+        })
+        note?.let { addView(centred(a.text(it, WARN))) }
         val s = shown
-        if (s == null) { waiting = true; addView(a.text("Nothing left to study in this deck for now.").apply { setPadding(0, a.dp(8), 0, a.dp(8)) }); return }
+        if (s == null) { waiting = true; addView(centred(a.text("Nothing left to study in this deck for now.")).apply { setPadding(0, a.dp(8), 0, a.dp(8)) }); return }
         fun outlined(b: android.widget.TextView) = b.apply { background = android.graphics.drawable.LayerDrawable(arrayOf(pressable(), a.outline())); textSize = 13f }
         fun part(p: Part) {
-            if (p.text.isNotEmpty()) addView(a.text(p.text, FG, 17f).apply { setPadding(0, a.dp(8), 0, a.dp(8)); setOnClickListener { turn(deck) } })
-            p.sounds.withIndex().chunked(4).forEach { l -> addView(LinearLayout(a).apply { l.forEach { (i, n) ->
-                addView(outlined(a.button(if (p.sounds.size > 1) "play ${i + 1}" else "play") { sounds.play(listOf(n)) }).apply { minWidth = a.dp(76) }, LayoutParams(WRAP, WRAP).apply { marginEnd = a.dp(6); topMargin = a.dp(4); bottomMargin = a.dp(6) })
+            if (p.text.isNotEmpty()) addView(centred(a.text(p.text, FG, 17f)).apply { setPadding(0, a.dp(8), 0, a.dp(8)); setOnClickListener { turn(deck) } })
+            p.sounds.withIndex().chunked(4).forEach { l -> addView(LinearLayout(a).apply { gravity = Gravity.CENTER; l.forEach { (i, n) ->
+                addView(outlined(a.button(if (p.sounds.size > 1) "play ${i + 1}" else "play") { sounds.play(listOf(n)) }).apply { minWidth = a.dp(76) }, LayoutParams(WRAP, WRAP).apply { marginStart = a.dp(3); marginEnd = a.dp(3); topMargin = a.dp(4); bottomMargin = a.dp(6) })
             } }) }
         }
         if (!turned) part(s.question)

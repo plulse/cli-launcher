@@ -69,7 +69,15 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
             (v as ViewGroup).addView(View(a).apply { setBackgroundColor(0xFFFF8040.toInt()); tag = "paint" }); v.measure(View.MeasureSpec.makeMeasureSpec(c.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(c.height, View.MeasureSpec.EXACTLY)); v.layout(0, 0, c.width, c.height)
             c.draw(Canvas(b)); v.removeView(v.findViewWithTag("paint")); return android.graphics.Color.red(b.getPixel(c.width / 2, c.height / 2)) > 200 }
         tap("edit"); assertFalse(colourful(0)); cells()[0].performClick(); settle(); shot("widgets-colour"); tap("full colour"); assertTrue(colourful(0)); assertFalse("only that one", colourful(1)); assertEquals(setOf("11"), Store(app).colourWidgets)
-        tap("green"); assertFalse(colourful(0)); tap("full colour"); val h = Store(app).widgets[0]; tap("taller"); assertEquals(h.height + 20, Store(app).widgets[0].height)
+        tap("green"); assertFalse(colourful(0))
+        // A light widget has its shades swapped by itself, and the user can overrule that.
+        fun host(i: Int) = (cells()[i].parent as ViewGroup).getChildAt(0) as ViewGroup
+        fun shade(i: Int): Int { val c = cells()[i].parent as ViewGroup; val b = Bitmap.createBitmap(c.width, c.height, Bitmap.Config.ARGB_8888); c.draw(Canvas(b)); return android.graphics.Color.green(b.getPixel(c.width / 2, c.height / 2)) }
+        val page = FrameLayout(a).apply { setBackgroundColor(-1); addView(TextView(a).apply { text = "09:00 Sample: site visit"; setTextColor(0xFF202020.toInt()); textSize = 18f }) }
+        host(0).addView(page, FrameLayout.LayoutParams(-1, -1)); settle(); a.window.decorView.let { it.measure(View.MeasureSpec.makeMeasureSpec(it.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(it.height, View.MeasureSpec.EXACTLY)); it.layout(0, 0, it.width, it.height) }
+        settle(); assertEquals(setOf("11"), Store(app).lightWidgets); assertTrue("white is now black: ${shade(0)}", shade(0) < 30); shot("widgets-light")
+        tap("invert"); assertTrue(shade(0) > 200); assertEquals("no", Store(app).invertWidgets["11"]); tap("invert"); assertTrue(shade(0) < 30)
+        host(0).removeView(page); tap("full colour"); val h = Store(app).widgets[0]; tap("taller"); assertEquals(h.height + 20, Store(app).widgets[0].height)
         tap("narrower"); tap("narrower"); assertEquals("50", Store(app).widgetWidths["${h.id}"])
         // Drag the corner: sideways must resize and not close the panel.
         val full = cells()[1].width; val grip = a.window.decorView.findViewWithTag<View>("resize"); val at = IntArray(2).also { grip.getLocationInWindow(it) }; val t0 = android.os.SystemClock.uptimeMillis()
@@ -80,7 +88,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         tap("narrower"); cells()[0].performClick(); settle(); cells()[1].performClick(); settle(); tap("narrower"); tap("narrower"); shot("widgets-edit")
         fun left(v: View) = IntArray(2).also { v.getLocationInWindow(it) }
         assertEquals("two halves share a row", left(cells()[0])[1], left(cells()[1])[1]); assertTrue(left(cells()[1])[0] >= left(cells()[0])[0] + cells()[0].width)
-        cells()[1].performClick(); settle(); cells()[0].performClick(); settle(); tap("down"); assertEquals(h.id, Store(app).widgets[1].id); tap("remove"); assertEquals(12, Store(app).widgets.single().id); assertTrue(Store(app).colourWidgets.isEmpty()); assertFalse("its width goes too", "${h.id}" in Store(app).widgetWidths)
+        cells()[1].performClick(); settle(); cells()[0].performClick(); settle(); tap("down"); assertEquals(h.id, Store(app).widgets[1].id); tap("remove"); assertEquals(12, Store(app).widgets.single().id); assertTrue(Store(app).run { colourWidgets.isEmpty() && lightWidgets.isEmpty() && invertWidgets.isEmpty() }); assertFalse("its width goes too", "${h.id}" in Store(app).widgetWidths)
         tap("done"); open(); type("widgets"); assertEquals("kept after a restart", 1, Store(app).widgets.size); assertFalse("widget not available" in texts())
     }
 
@@ -241,5 +249,27 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         tap("options"); tap("deck sounds"); assertFalse(Store(app).deckSounds); tap("show answer"); settle(); assertEquals("only on tap", 5, made.size)
         // Speech made by AnkiDroid itself is marked, since its words are not given out.
         assertEquals("hi [speech]", CardText.show("hi [anki:play:q:0]") { null }.toString())
+    }
+
+    @Test fun lightAndDarkAreToldApart() {
+        fun px(words: Int, back: Int, share: Double) = IntArray(1000) { if (it < 1000 * share) words else back }
+        val white = -1; val black = 0xFF101010.toInt()
+        assertEquals("dark words on white", true, Light.of(px(black, white, .15))); assertEquals("white words on dark", false, Light.of(px(white, black, .15)))
+        assertEquals("white words on nothing", false, Light.of(px(white, 0, .1))); assertEquals("dark words on nothing", true, Light.of(px(black, 0, .1))); assertEquals("empty", null, Light.of(IntArray(1000)))
+    }
+
+    @Test fun cardTextIsCentredAndStaysInside() {
+        val l = "The quick brown fox jumps over the lazy dog and keeps running".replace(" ", "&nbsp;"); val pic = android.graphics.drawable.ColorDrawable(-1).apply { setBounds(0, 0, a.dp(363), 90) }
+        val s = CardText.show("<div style=\"text-align:right\">$l</div><ul><li>one <img src=a></li><li>two</li></ul><blockquote>end</blockquote>") { pic }
+        assertFalse('\u00a0' in s); assertTrue("$s", "• two" in s.toString() && s.toString().endsWith("end"))
+        val t = a.text(s, FG, 17f); val w = a.dp(363); t.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), 0); t.layout(0, 0, w, t.measuredHeight)
+        for (i in 0 until t.layout.lineCount) { assertTrue(t.layout.getLineRight(i) <= w); val e = t.layout.getLineEnd(i); assertTrue("cut inside a word in $s", e == s.length || s[e - 1].isWhitespace() || s[e - 1] == '\uFFFC') }
+        anki(Triple(31, l, "$l<hr id=answer><ul><li>first point</li><li>$l</li></ul>[sound:a.mp3]")); shadowOf(app).grantPermissions(Anki.ALLOW)
+        Store(app).apply { pages = listOf("anki"); deck = 7 }; open(); soon("show answer"); tap("show answer"); shot("anki-centred")
+        // A long deck name, as on the user's phone, must leave the counts whole.
+        FakeAnki.deck = "Core 2k/6k Japanese"; FakeAnki.counts = "[27,1048,10]"; FakeAnki.cards = listOf(Triple(32L, "\u76ee\u7acb\u3064", "x")); open(); soon("show answer"); shot("anki-long-name")
+        val v = find("10 new, 27 learning, 1048 due") as TextView; assertEquals(1, v.layout.lineCount); assertEquals(0, v.layout.getEllipsisCount(0)); assertTrue(v.layout.getLineRight(0) <= v.width)
+        assertEquals(android.view.Gravity.CENTER_HORIZONTAL, v.gravity and android.view.Gravity.HORIZONTAL_GRAVITY_MASK)
+        FakeAnki.deck = "Work::Steel"; FakeAnki.counts = null
     }
 }

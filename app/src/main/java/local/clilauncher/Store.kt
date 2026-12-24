@@ -45,6 +45,10 @@ class Store(c: Context) {
     var widgetWidths get() = map("widgetWidths"); set(v) = save("widgetWidths", v)
     /** Ids of the widgets shown in their own colours. The rest are green. */
     var colourWidgets get() = list("colourWidgets").toSet(); set(v) = save("colourWidgets", v)
+    /** Ids of the green widgets last seen to be light, whose shades are swapped. Kept so they don't flash when the launcher starts. */
+    var lightWidgets get() = list("lightWidgets").toSet(); set(v) = save("lightWidgets", v)
+    /** Widget id to "yes" or "no", where the user has decided whether to swap its shades. */
+    var invertWidgets get() = map("invertWidgets"); set(v) = save("invertWidgets", v)
     /** What the front screen's full page has at the bottom, where close is always the fifth. */
     var frontButtons get() = list("frontButtons").takeIf { it.size == 4 } ?: listOf("prev", "play", "next", "timer 5"); set(v) = save("frontButtons", v)
     /** What the three middle buttons under the prompt do. 1.4.0 only had the first, under its own name, which is still kept up to date. */

@@ -294,7 +294,9 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
             else {
                 line(a.button("up") { move(w, -1) }, a.button("down") { move(w, 1) }, a.button("remove") { remove(w) })
                 val own = "${w.id}" in store.colourWidgets
-                line(a.button("green", !own) { colour(w, false) }, a.button("full colour", own) { colour(w, true) })
+                val green = a.button("green", !own) { colour(w, false) }; val full = a.button("full colour", own) { colour(w, true) }
+                if (own) line(green, full)
+                else line(green, a.button("invert", inverted(w.id)) { store.invertWidgets += "${w.id}" to if (inverted(w.id)) "no" else "yes"; refresh() }, full)
                 line(a.button("narrower") { size(w, wide(w) - 25, w.height) }, a.button("wider") { size(w, wide(w) + 25, w.height) }, a.button("shorter") { size(w, wide(w), w.height - 20) }, a.button("taller") { size(w, wide(w), w.height + 20) })
             }
             line(a.button("done", true) { editing = false; picked = 0; refresh() })
@@ -317,6 +319,25 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
         refresh()
     }
 
+    private fun inverted(id: Int) = store.invertWidgets["$id"]?.let { it == "yes" } ?: ("$id" in store.lightWidgets)
+
+    /** Drawn as one picture first, so that the filter covers everything the widget shows, now and after it updates. */
+    private fun tint(id: Int, v: View) {
+        if ("$id" in store.colourWidgets) v.setLayerType(LAYER_TYPE_NONE, null)
+        else v.setLayerType(LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = if (inverted(id)) Apps.INVERTED else Apps.GREEN })
+    }
+
+    /** Looks at what a widget really shows, which can change with the time of day, and swaps its shades if it is made for a light screen. */
+    private fun look(id: Int, v: View) {
+        if (!v.isAttachedToWindow || v.width == 0 || v.height == 0 || "$id" in store.colourWidgets) return
+        val light = Light.of(v) ?: return
+        if (light == "$id" in store.lightWidgets) return
+        store.lightWidgets = if (light) store.lightWidgets + "$id" else store.lightWidgets - "$id"
+        tint(id, v); if (editing && picked == id) refresh()
+    }
+    /** Again a little later, because lists and pictures in a widget arrive after it does. */
+    override fun opened() { for (ms in listOf(0L, 400L, 2000L)) postDelayed({ if (visibility == VISIBLE) views.toMap().forEach { (id, v) -> look(id, v) } }, ms) }
+
     private fun colour(w: Widget, own: Boolean) { store.colourWidgets = if (own) store.colourWidgets + "${w.id}" else store.colourWidgets - "${w.id}"; refresh() }
 
     /** Side by side for as long as they fit. */
@@ -335,11 +356,10 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
         val info = manager.getAppWidgetInfo(w.id)
         if (info == null) addView(a.row("widget not available", "remove") { remove(w) })
         else {
-            val v = views.getOrPut(w.id) { host.createView(a, w.id, info) }
+            val v = views.getOrPut(w.id) { host.createView(a, w.id, info).also { v -> v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> v.post { look(w.id, v) } } } }
             (v.parent as? ViewGroup)?.removeView(v)
             addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
-            // Drawn as one picture first, so that the filter covers everything the widget shows, now and after it updates.
-            if ("${w.id}" in store.colourWidgets) v.setLayerType(LAYER_TYPE_NONE, null) else v.setLayerType(LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = Apps.GREEN })
+            tint(w.id, v)
             v.updateAppWidgetSize(Bundle(), listOf(SizeF(room() * wide(w) / 100 / a.resources.displayMetrics.density, w.height.toFloat())))
         }
         if (!editing) return@apply
@@ -369,7 +389,7 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
         }, FrameLayout.LayoutParams(a.dp(44), a.dp(44), Gravity.BOTTOM or Gravity.END))
     }
 
-    private fun remove(w: Widget) { store.widgets = store.widgets.filter { it.id != w.id }; store.widgetWidths -= w.id.toString(); store.colourWidgets -= w.id.toString(); views.remove(w.id); host.deleteAppWidgetId(w.id); refresh() }
+    private fun remove(w: Widget) { store.widgets = store.widgets.filter { it.id != w.id }; store.widgetWidths -= w.id.toString(); store.colourWidgets -= w.id.toString(); store.lightWidgets -= w.id.toString(); store.invertWidgets -= w.id.toString(); views.remove(w.id); host.deleteAppWidgetId(w.id); refresh() }
 
     private fun choices() {
         list.addView(a.text("choose an app", DIM))

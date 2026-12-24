@@ -143,5 +143,11 @@ class Apps(private val c: Context, private val store: Store) {
             .28f, .55f, .09f, 0f, 0f,
             .08f, .16f, .03f, 0f, 0f,
             0f, 0f, 0f, 1f, 0f)))
+        /** The same with light and dark swapped, so that something made for a white page sits on black. */
+        val INVERTED = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+            0f, 0f, 0f, 0f, 0f,
+            -.28f, -.55f, -.09f, 0f, 235f,
+            -.08f, -.16f, -.03f, 0f, 69f,
+            0f, 0f, 0f, 1f, 0f)))
     }
 }
