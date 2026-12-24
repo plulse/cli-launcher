@@ -1,3 +1,6 @@
+## 1.7.0 (build 11), 2026-12-24
+Notes and tasks can be kept in a file in a cloud drive such as Filen, joined safely with changes from other devices. The last box on the home screen can hold favourites, Anki or both, and swipes between them. The Anki panel shows and grades the current card of a deck through AnkiDroid, with pictures and sounds. Widgets are green unless set to full colour.
+
 ## 1.6.0 (build 10), 2026-12-23
 Four buttons on the front screen page can be changed: music, torch, timers, today, tasks, reminders or any app. Also new since 1.4.0: three buttons under the prompt you can choose, icons in the drawer keep the list, and swiping up brings up the keyboard.
 
