@@ -90,10 +90,18 @@ object CardText {
     /** An answer usually repeats the question, then a line, then the rest. This gives the parts between such lines. */
     fun parts(html: String) = html.split(Regex("<hr[^>]*\\bid\\s*=\\s*[\"']?answer[\"']?[^>]*>", RegexOption.IGNORE_CASE))
 
+    // A word and its reading are marked with letters that mean nothing, because Android's own reader drops these tags.
+    private const val BASE = '\uE000'
+    private const val OVER = '\uE001'
+    private const val END = '\uE002'
+    private val RUBY = Regex("<ruby\\b[^>]*>(.*?)</ruby>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val PAIR = Regex("(.*?)<rt\\b[^>]*>(.*?)(?:</rt>|$)", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val MARKED = Regex("$BASE([^$BASE$OVER$END]*)$OVER([^$BASE$OVER$END]*)$END")
+
     fun tidy(html: String) = html
         .cut("<style\\b.*?</style>").cut("<script\\b.*?</script>").cut("<!--.*?-->")
         .cut("\\[\\[type:.*?]]").cut("\\[anki:tts.*?\\[/anki:tts]").cut("\\[anki:play.*?]", "[speech]")
-        .cut("<rp\\b.*?</rp>").cut("<rt\\b[^>]*>(.*?)</rt>", "($1)")
+        .cut("<rp\\b.*?</rp>").let { RUBY.replace(it) { m -> PAIR.replace(m.groupValues[1].cut("</?(rb|rtc)\\b[^>]*>")) { p -> "$BASE${p.groupValues[1].trim()}$OVER${p.groupValues[2].trim()}$END" } } }.cut("<rt\\b[^>]*>(.*?)</rt>", "($1)")
         .cut("</t[dh]>", "&nbsp; ").cut("</tr>", "<br>").cut("<hr\\b[^>]*>", "<br>--------<br>")
         // Indents and bullets at the margin don't suit centred text, so a list becomes lines that start with a dot.
         .cut("<li\\b[^>]*>", "<br>• ").cut("</li>").cut("<[uo]l\\b[^>]*>").cut("</[uo]l>", "<br>").cut("</?(blockquote|center|dl|dt|dd)\\b[^>]*>", "<br>")
@@ -107,22 +115,29 @@ object CardText {
     /** The file names of the pictures in a card. */
     fun pictures(html: String) = IMG.findAll(html).map { Uri.decode(Html.fromHtml(it.groupValues.drop(1).first { g -> g.isNotEmpty() || it.groupValues.drop(1).all(String::isEmpty) }, 0).toString()) }.toList()
 
-    /** [draw] gives a picture by name. Without one its place is marked in words. The card's own colours are dropped, as they were chosen for a white page. */
-    fun show(html: String, draw: (String) -> Drawable?): CharSequence {
+    /** [draw] gives a picture by name. Without one its place is marked with [missing]. The card's own colours are dropped, as they were chosen for a white page. */
+    fun show(html: String, missing: String = "[picture]", draw: (String) -> Drawable?): CharSequence {
         val found = HashMap<String, Drawable>()
-        // Each sound has a button under the text. With more than one, a number shows which belongs where.
-        val many = SOUND.findAll(html).count() > 1; var n = 0
-        val marked = IMG.replace(SOUND.replace(tidy(html)) { n++; if (many) "[$n]" else "" }) { m ->
+        // Each sound has a button under the text instead.
+        val marked = IMG.replace(SOUND.replace(tidy(html), "")) { m ->
             val name = pictures(m.value).firstOrNull().orEmpty(); val d = draw(name)
-            if (d == null) "[picture]" else { found["p${found.size}"] = d; "<img src=\"p${found.size - 1}\">" }
+            if (d == null) missing else { found["p${found.size}"] = d; "<img src=\"p${found.size - 1}\">" }
         }
         val s = SpannableStringBuilder(Html.fromHtml(marked, Html.FROM_HTML_MODE_COMPACT, { found[it] }, null))
         s.getSpans(0, s.length, ForegroundColorSpan::class.java).forEach { if (it.foregroundColor != HI) s.removeSpan(it) }
         s.getSpans(0, s.length, BackgroundColorSpan::class.java).forEach { s.removeSpan(it) }
         s.getSpans(0, s.length, URLSpan::class.java).forEach { s.removeSpan(it) }
         s.getSpans(0, s.length, android.text.style.AlignmentSpan::class.java).forEach { s.removeSpan(it) }
+        MARKED.findAll(s).toList().asReversed().forEach { m ->
+            val from = m.range.first; val base = m.groups[1]!!.range; val word = m.groupValues[1]; val over = m.groupValues[2].trim()
+            s.delete(base.last + 1, m.range.last + 1); s.delete(from, from + 1)
+            if (over.isNotEmpty() && word.isNotEmpty()) s.setSpan(Reading(over), from, from + word.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            else if (word.isEmpty()) s.insert(from, over)
+        }
         // Many cards join their words with spaces that forbid a new line, which would then cut words in half at the edge.
         for (i in s.length - 1 downTo 0) when (s[i]) { '\u00a0', '\u202f' -> s.replace(i, i + 1, " "); '\u2060', '\ufeff' -> s.delete(i, i + 1) }
+        // A line that only held a sound or a picture is now empty.
+        for (m in Regex("\\n[ \\t]+(?=\\n)").findAll(s).toList().asReversed()) s.delete(m.range.first + 1, m.range.last + 1)
         for (i in s.length - 3 downTo 0) if (s[i] == '\n' && s[i + 1] == '\n' && s[i + 2] == '\n') s.delete(i, i + 1)
         var from = 0; var to = s.length
         while (from < to && s[from].isWhitespace()) from++
@@ -205,7 +220,7 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
                     if (b == null) { if (!Shell.ready()) shut = true; return null }
                     return scaled(b, wide)
                 }
-                fun part(html: String) = Part(CardText.show(html, ::draw), CardText.sounds(html))
+                fun part(html: String) = Part(CardText.show(html, if (images) "[picture]" else "", ::draw), CardText.sounds(html))
                 val q = part(c.question)
                 Shown(c, q, CardText.parts(c.answer).map(::part).filter { it.text.isNotEmpty() || it.sounds.isNotEmpty() }, shut || CardText.sounds(c.answer + c.question).any(Anki::shut))
             }

@@ -201,7 +201,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         Store(app).apply { pages = listOf("anki"); deck = 7 }; open(); soon("show answer"); shot("anki-picture")
         fun drawn() = texts().single { it.startsWith("Density") }.contains('\uFFFC')
         assertTrue("${texts()}", drawn()); assertFalse("pictures and sounds need Shizuku" in texts())
-        tap("options"); tap("deck images"); assertFalse(Store(app).deckImages); soon("no picture") { !drawn() }; assertTrue(texts().any { "[picture]" in it }); assertFalse("pictures and sounds need Shizuku" in texts())
+        tap("options"); tap("deck images"); assertFalse(Store(app).deckImages); soon("no picture") { !drawn() }; assertTrue("${texts()}", texts().none { "[picture]" in it }); assertFalse("pictures and sounds need Shizuku" in texts())
         assertEquals(null, Anki.media(app, "../../secret.png"))
         // With one page a swipe on it opens the sidebar, as before.
         flick(.2f, .9f); assertEquals("notes", a.sideOpen)
@@ -242,7 +242,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         Store(app).apply { pages = listOf("favourites", "anki"); page = "anki"; deck = 7 }; open(); soon("show answer"); settle()
         assertEquals("coming home is silent", 0, made.size); assertFalse("pictures and sounds need Shizuku" in texts())
         tap("play"); heard(1)
-        tap("show answer"); heard(2); shot("anki-sounds"); assertTrue("${texts()}", "hello [1] and [2]" in texts() && "play 2" in texts())
+        tap("show answer"); heard(2); shot("anki-sounds"); assertTrue("${texts()}", "hello and" in texts() && "play 2" in texts())
         ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS); heard(3); ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS); settle(); assertEquals("each once, without the question again", 3, made.size)
         tap("good\n1d"); soon("show answer"); heard(4); assertTrue("a card with only a sound", "play" in texts())
         tap("play"); heard(5); screen.pause(); settle(); assertEquals("leaving stops it", org.robolectric.shadows.ShadowMediaPlayer.State.END, made.last().state); screen.resume(); settle(); assertEquals(5, made.size)
@@ -281,5 +281,22 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         val word = size("internationalisation", "anki-size-word"); assertTrue("$word", word > 17 && word < 34)
         assertEquals(17f, size("The quick brown fox jumps over the lazy dog. ".repeat(9).trim(), "anki-size-long"), .1f)
         FakeAnki.deck = "Work::Steel"; FakeAnki.counts = null
+    }
+
+    @Test fun readingsGoAboveTheirWords() {
+        fun over(s: CharSequence) = (s as android.text.Spanned).let { it.getSpans(0, it.length, Reading::class.java).sortedBy { r -> it.getSpanStart(r) }.map { r -> it.substring(it.getSpanStart(r), it.getSpanEnd(r)) to r.reading } }
+        // The card in the user's photo of AnkiDroid, in the form Anki's furigana filter writes it.
+        val line = "\u3053\u308c\u3092<ruby><rb>\u5f7c</rb><rt>\u304b\u308c</rt></ruby>\u306b<b><ruby><rb>\u5c4a</rb><rt>\u3068\u3069</rt></ruby>\u3051\u3066</b>\u304f\u3060\u3055\u3044\u3002"
+        val s = CardText.show(line) { null }
+        assertEquals("\u3053\u308c\u3092\u5f7c\u306b\u5c4a\u3051\u3066\u304f\u3060\u3055\u3044\u3002", s.toString()); assertEquals(listOf("\u5f7c" to "\u304b\u308c", "\u5c4a" to "\u3068\u3069"), over(s))
+        val two = CardText.show("<ruby>\u6771<rp>(</rp><rt>\u3068\u3046</rt><rp>)</rp>\u4eac<rt>\u304d\u3087\u3046</ruby>!") { null }
+        assertEquals("\u6771\u4eac!", two.toString()); assertEquals(2, over(two).size); assertEquals("x", CardText.show("<ruby>x<rt></rt></ruby>") { null }.toString())
+        val word = "\u5c4a\u3051\u308b"
+        anki(Triple(51, word, "$word<hr id=answer>[sound:a.mp3] [sound:b.mp3]<br>\u3068\u3069\u3051\u308b<br>Verb<br>$line<br><img src=\"x.jpg\">")); shadowOf(app).grantPermissions(Anki.ALLOW)
+        FakeAnki.deck = "Core 2k/6k Japanese"; FakeAnki.counts = "[27,917,10]"; Store(app).apply { pages = listOf("favourites", "anki"); page = "anki"; deck = 7; deckImages = false }; open(); soon("show answer"); tap("show answer"); shot("anki-reading")
+        FakeAnki.deck = "Work::Steel"; FakeAnki.counts = null
+        assertTrue("${texts()}", texts().none { "[" in it || "(" in it } && "play 2" in texts())
+        val v = find("\u3068\u3069\u3051\u308b\nVerb\n$s") as TextView; val y = v.layout; val n = y.getLineForOffset(v.text.indexOf('\u5f7c'))
+        assertTrue("room above the line for the reading", y.getLineBaseline(n) - y.getLineTop(n) >= v.textSize * (.92f + .5f * .88f)); for (i in 0 until y.lineCount) assertTrue(y.getLineRight(i) <= v.width)
     }
 }
