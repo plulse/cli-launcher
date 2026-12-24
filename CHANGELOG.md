@@ -1,3 +1,6 @@
+## 1.7.2 (build 13), 2026-12-24
+Anki cards show readings above their words and follow the text sizes set in the card. Sound numbers are gone from the text, and nothing marks a picture when deck images are off.
+
 ## 1.7.1 (build 12), 2026-12-24
 Anki cards are centred, short ones are up to twice the size, and long deck names no longer hide the counts. Green widgets made for a light screen have their shades inverted, and edit mode has an invert button. There is only one edition from now on.
 
