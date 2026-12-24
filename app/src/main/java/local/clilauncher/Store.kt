@@ -73,5 +73,7 @@ class Store(c: Context) {
     var page get() = p.getString("page", "")!!; set(v) = p.edit().putString("page", v).apply()
     /** AnkiDroid's id for the chosen deck, or 0. */
     var deck get() = p.getLong("deck", 0); set(v) = p.edit().putLong("deck", v).apply()
+    /** Whether a card's sounds start by themselves while studying. The play buttons are always there. */
+    var deckSounds get() = p.getBoolean("deckSounds", true); set(v) = p.edit().putBoolean("deckSounds", v).apply()
     var deckImages get() = p.getBoolean("deckImages", true); set(v) = p.edit().putBoolean("deckImages", v).apply()
 }

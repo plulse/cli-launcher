@@ -176,9 +176,9 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         shadowOf(app).grantPermissions(Anki.ALLOW); a.onRequestPermissionsResult(2, arrayOf(Anki.ALLOW), intArrayOf(0)); settle()
         soon("Work / Steel"); assertTrue("choose a deck" in texts()); shot("anki-decks"); tap("Work / Steel"); type("version"); soon("show answer"); shot("anki-question")
         assertEquals(listOf("1", "7"), FakeAnki.asked); assertTrue("${texts()}", "Yield strength of Grade 350?" in texts()); assertTrue("4 new, 1 learning, 2 due".let { it.replace("4 new", "2 new").replace("2 due", "4 due") } in texts())
-        assertFalse("350 MPa [sound]" in texts()); tap("show answer"); shot("anki-answer"); assertTrue("${texts()}", "350 MPa [sound]" in texts())
+        assertFalse("350 MPa" in texts() || "play" in texts()); tap("show answer"); shot("anki-answer"); assertTrue("${texts()}", "350 MPa" in texts() && "play" in texts())
         tap("good\n1d"); soon("show answer"); assertEquals(listOf(11L to 3), FakeAnki.graded); assertTrue("next card, face down: ${texts()}", "show answer" in texts() && texts().any { "[picture]" in it }); shot("anki-cloze")
-        assertTrue("says how to see pictures", "pictures need Shizuku" in texts())
+        assertTrue("says how to see pictures", "pictures and sounds need Shizuku" in texts())
         // It is still there after leaving and coming back, and after a restart.
         open(); soon("show answer"); assertTrue("${texts()}", texts().any { it.startsWith("Density of steel is [...]") })
         // The card was answered in AnkiDroid meanwhile, so this grade must not land on another one.
@@ -192,9 +192,9 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         Bitmap.createBitmap(200, 90, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF3366CC.toInt()) }.let { b -> f.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
         Store(app).apply { pages = listOf("anki"); deck = 7 }; open(); soon("show answer"); shot("anki-picture")
         fun drawn() = texts().single { it.startsWith("Density") }.contains('\uFFFC')
-        assertTrue("${texts()}", drawn()); assertFalse("pictures need Shizuku" in texts())
-        tap("options"); tap("deck images"); assertFalse(Store(app).deckImages); soon("no picture") { !drawn() }; assertTrue(texts().any { "[picture]" in it }); assertFalse("pictures need Shizuku" in texts())
-        assertEquals(null, Anki.picture(app, "../../secret.png"))
+        assertTrue("${texts()}", drawn()); assertFalse("pictures and sounds need Shizuku" in texts())
+        tap("options"); tap("deck images"); assertFalse(Store(app).deckImages); soon("no picture") { !drawn() }; assertTrue(texts().any { "[picture]" in it }); assertFalse("pictures and sounds need Shizuku" in texts())
+        assertEquals(null, Anki.media(app, "../../secret.png"))
         // With one page a swipe on it opens the sidebar, as before.
         flick(.2f, .9f); assertEquals("notes", a.sideOpen)
     }
@@ -220,5 +220,26 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         assertTrue("${texts()}", texts().any { it.startsWith("cli-notes.json saved, checked") }); shot("notes-file-on")
         type("task order plate"); type("tasks"); settle(); shot("notes-synced"); assertTrue(texts().any { "cli-notes.json" in it })
         SyncTest.Cloud.offline = true; ShadowLooper.idleMainLooper(30, TimeUnit.SECONDS); settle(); Sync.check(app); settle(); shot("notes-offline"); assertTrue("${texts()}", texts().any { it.startsWith("not saved to cli-notes.json") }); Sync.forget(app)
+    }
+
+    @Test fun deckSoundsPlay() {
+        val folder = File(android.os.Environment.getExternalStorageDirectory(), "AnkiDroid/collection.media").apply { mkdirs() }
+        listOf("q one.mp3", "a&b.mp3", "c.mp3").forEach { File(folder, it).writeText(it) }
+        val made = ArrayList<org.robolectric.shadows.ShadowMediaPlayer>()
+        org.robolectric.shadows.ShadowMediaPlayer.setCreateListener { _, s -> made += s }
+        org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider { org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(500, 0) }
+        fun heard(n: Int) = soon("sound $n of ${made.size}") { made.size >= n }.also { settle(); assertEquals(n, made.size) }
+        val q = "Say it [sound:q one.mp3]"
+        anki(Triple(21, q, "$q<hr id=answer>hello [sound:a&amp;b.mp3] and [sound:c.mp3]"), Triple(22, "[sound:c.mp3]", "x")); shadowOf(app).grantPermissions(Anki.ALLOW)
+        Store(app).apply { pages = listOf("favourites", "anki"); page = "anki"; deck = 7 }; open(); soon("show answer"); settle()
+        assertEquals("coming home is silent", 0, made.size); assertFalse("pictures and sounds need Shizuku" in texts())
+        tap("play"); heard(1)
+        tap("show answer"); heard(2); shot("anki-sounds"); assertTrue("${texts()}", "hello [1] and [2]" in texts() && "play 2" in texts())
+        ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS); heard(3); ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS); settle(); assertEquals("each once, without the question again", 3, made.size)
+        tap("good\n1d"); soon("show answer"); heard(4); assertTrue("a card with only a sound", "play" in texts())
+        tap("play"); heard(5); screen.pause(); settle(); assertEquals("leaving stops it", org.robolectric.shadows.ShadowMediaPlayer.State.END, made.last().state); screen.resume(); settle(); assertEquals(5, made.size)
+        tap("options"); tap("deck sounds"); assertFalse(Store(app).deckSounds); tap("show answer"); settle(); assertEquals("only on tap", 5, made.size)
+        // Speech made by AnkiDroid itself is marked, since its words are not given out.
+        assertEquals("hi [speech]", CardText.show("hi [anki:play:q:0]") { null }.toString())
     }
 }

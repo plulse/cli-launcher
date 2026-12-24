@@ -68,14 +68,17 @@ object Anki {
         return true
     }
 
-    /** Gives a picture's bytes, or null. AnkiDroid only gives out names, and its folder is closed to other apps unless Shizuku reads it. */
-    fun picture(c: Context, name: String): ByteArray? {
+    /** Gives the bytes of a picture or sound, or null. AnkiDroid only gives out names, and its folder is closed to other apps unless Shizuku reads it. */
+    fun media(c: Context, name: String): ByteArray? {
         if (name.isEmpty() || '/' in name || name == "..") return null
-        val base = Environment.getExternalStorageDirectory()
-        val spots = listOf("AnkiDroid", "Android/data/$PKG/files/AnkiDroid").map { File(base, "$it/collection.media/$name") }
+        val spots = spots(name)
         spots.firstOrNull { it.canRead() }?.let { f -> return runCatching { f.readBytes() }.getOrNull() }
         return spots.firstNotNullOfOrNull { Shell.read(c, it.path) }
     }
+    private fun spots(name: String) = listOf("AnkiDroid", "Android/data/$PKG/files/AnkiDroid").map { File(Environment.getExternalStorageDirectory(), "$it/collection.media/$name") }
+
+    /** Whether a file is out of reach only because Shizuku is not running or not allowed. */
+    fun shut(name: String) = !Shell.ready() && spots(name).none { it.canRead() }
 }
 
 /** Turns a card's web page into text in the launcher's own style. */
@@ -89,11 +92,15 @@ object CardText {
 
     fun tidy(html: String) = html
         .cut("<style\\b.*?</style>").cut("<script\\b.*?</script>").cut("<!--.*?-->")
-        .cut("\\[\\[type:.*?]]").cut("\\[anki:tts.*?\\[/anki:tts]").cut("\\[anki:play.*?]", "[sound]").cut("\\[sound:.*?]", "[sound]")
+        .cut("\\[\\[type:.*?]]").cut("\\[anki:tts.*?\\[/anki:tts]").cut("\\[anki:play.*?]", "[speech]")
         .cut("<rp\\b.*?</rp>").cut("<rt\\b[^>]*>(.*?)</rt>", "($1)")
         .cut("</t[dh]>", "&nbsp; ").cut("</tr>", "<br>").cut("<hr\\b[^>]*>", "<br>--------<br>")
         .cut("\\\\[()\\[\\]]")
         .cut("<span\\b[^>]*\\bclass\\s*=\\s*[\"']?cloze\\b[^>]*>", "<span style=\"color:$BRIGHT\">")
+
+    private val SOUND = Regex("\\[sound:([^\\[\\]]*)]")
+    /** The file names of the sounds in a card. */
+    fun sounds(html: String) = SOUND.findAll(html).map { Html.fromHtml(it.groupValues[1], 0).toString().trim() }.toList()
 
     /** The file names of the pictures in a card. */
     fun pictures(html: String) = IMG.findAll(html).map { Uri.decode(Html.fromHtml(it.groupValues.drop(1).first { g -> g.isNotEmpty() || it.groupValues.drop(1).all(String::isEmpty) }, 0).toString()) }.toList()
@@ -101,7 +108,9 @@ object CardText {
     /** [draw] gives a picture by name. Without one its place is marked in words. The card's own colours are dropped, as they were chosen for a white page. */
     fun show(html: String, draw: (String) -> Drawable?): CharSequence {
         val found = HashMap<String, Drawable>()
-        val marked = IMG.replace(tidy(html)) { m ->
+        // Each sound has a button under the text. With more than one, a number shows which belongs where.
+        val many = SOUND.findAll(html).count() > 1; var n = 0
+        val marked = IMG.replace(SOUND.replace(tidy(html)) { n++; if (many) "[$n]" else "" }) { m ->
             val name = pictures(m.value).firstOrNull().orEmpty(); val d = draw(name)
             if (d == null) "[picture]" else { found["p${found.size}"] = d; "<img src=\"p${found.size - 1}\">" }
         }
@@ -121,7 +130,11 @@ object CardText {
 class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLayout(a) {
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
-    private class Shown(val card: Card, val question: CharSequence, val answer: List<CharSequence>, val shut: Boolean)
+    private class Shown(val card: Card, val question: Part, val answer: List<Part>, val shut: Boolean)
+    private class Part(val text: CharSequence, val sounds: List<String>)
+    private val sounds = Sounds(a, { Anki.media(a, it) }) { a.tell("That sound could not be played.", WARN) }
+    /** The user has just moved on to the next card here, so its sound may start by itself. Coming home must stay silent. */
+    private var acted = false
     private var shown: Shown? = null
     private var turned = false
     private var since = 0L
@@ -132,7 +145,9 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
 
     init { orientation = VERTICAL }
 
-    fun close() { turn++; work.shutdown() }
+    fun close() { turn++; work.shutdown(); sounds.close() }
+    /** The page is no longer in view. */
+    fun quiet() { acted = false; sounds.stop() }
 
     /** Starts the clock again, so time away from the screen is not counted as thinking. */
     fun back() { since = SystemClock.elapsedRealtime(); refresh() }
@@ -161,10 +176,11 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     fun pick() {
         if (sending) return
         if (!Anki.installed(a) || !Anki.allowed(a)) { refresh(); return }
+        quiet()
         later({ Anki.decks(a) }) { l ->
             shown = null; removeAllViews()
             addView(a.text("choose a deck", DIM))
-            l.forEach { d -> addView(a.row(d.name.replace("::", " / "), "${d.new + d.learning + d.due}", d.id == store.deck) { store.deck = d.id; load(null) }) }
+            l.forEach { d -> addView(a.row(d.name.replace("::", " / "), "${d.new + d.learning + d.due}", d.id == store.deck) { store.deck = d.id; acted = true; load(null) }) }
         }
     }
 
@@ -178,17 +194,18 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
                 var shut = false
                 fun draw(name: String): Drawable? {
                     if (!images) return null
-                    val b = Anki.picture(a, name)
+                    val b = Anki.media(a, name)
                     if (b == null) { if (!Shell.ready()) shut = true; return null }
                     return scaled(b, wide)
                 }
-                val q = CardText.show(c.question, ::draw)
-                Shown(c, q, CardText.parts(c.answer).map { CardText.show(it, ::draw) }.filter { it.isNotEmpty() }, shut)
+                fun part(html: String) = Part(CardText.show(html, ::draw), CardText.sounds(html))
+                val q = part(c.question)
+                Shown(c, q, CardText.parts(c.answer).map(::part).filter { it.text.isNotEmpty() || it.sounds.isNotEmpty() }, shut || CardText.sounds(c.answer + c.question).any(Anki::shut))
             }
         }) { (deck, s) ->
             if (deck == null) { store.deck = 0; pick(); return@later }
-            if (s == null || s.card.note != shown?.card?.note || s.card.ord != shown?.card?.ord) { turned = false; since = SystemClock.elapsedRealtime() }
-            shown = s; draw(deck, note)
+            if (s == null || s.card.note != shown?.card?.note || s.card.ord != shown?.card?.ord) { turned = false; since = SystemClock.elapsedRealtime(); sounds.stop(); if (acted && s != null) auto(s.question.sounds) }
+            acted = false; shown = s; draw(deck, note)
         }
     }
 
@@ -210,22 +227,36 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
         note?.let { addView(a.text(it, WARN)) }
         val s = shown
         if (s == null) { waiting = true; addView(a.text("Nothing left to study in this deck for now.").apply { setPadding(0, a.dp(8), 0, a.dp(8)) }); return }
-        fun part(t: CharSequence) = addView(a.text(t, FG, 17f).apply { setPadding(0, a.dp(8), 0, a.dp(8)); setOnClickListener { turn(deck) } })
+        fun outlined(b: android.widget.TextView) = b.apply { background = android.graphics.drawable.LayerDrawable(arrayOf(pressable(), a.outline())); textSize = 13f }
+        fun part(p: Part) {
+            if (p.text.isNotEmpty()) addView(a.text(p.text, FG, 17f).apply { setPadding(0, a.dp(8), 0, a.dp(8)); setOnClickListener { turn(deck) } })
+            p.sounds.withIndex().chunked(4).forEach { l -> addView(LinearLayout(a).apply { l.forEach { (i, n) ->
+                addView(outlined(a.button(if (p.sounds.size > 1) "play ${i + 1}" else "play") { sounds.play(listOf(n)) }).apply { minWidth = a.dp(76) }, LayoutParams(WRAP, WRAP).apply { marginEnd = a.dp(6); topMargin = a.dp(4); bottomMargin = a.dp(6) })
+            } }) }
+        }
         if (!turned) part(s.question)
         else s.answer.forEachIndexed { i, t -> if (i > 0) addView(a.line()); part(t) }
-        if (s.shut) addView(a.row("pictures need Shizuku", "allow", indent = 0) { a.allowShell { refresh() } })
+        if (s.shut) addView(a.row("pictures and sounds need Shizuku", "allow", indent = 0) { a.allowShell { refresh() } })
         val keys = LinearLayout(a)
-        fun key(t: String, tap: () -> Unit) = keys.addView(a.button(t, tap = tap).apply { background = android.graphics.drawable.LayerDrawable(arrayOf(pressable(), a.outline())); textSize = 13f; gravity = Gravity.CENTER; minHeight = a.dp(52) }, LayoutParams(0, WRAP, 1f).apply { if (keys.childCount > 0) marginStart = a.dp(6) })
+        fun key(t: String, tap: () -> Unit) = keys.addView(outlined(a.button(t, tap = tap)).apply { gravity = Gravity.CENTER; minHeight = a.dp(52) }, LayoutParams(0, WRAP, 1f).apply { if (keys.childCount > 0) marginStart = a.dp(6) })
         if (!turned) key("show answer") { turn(deck) }
         else listOf("again", "hard", "good", "easy").forEachIndexed { i, n -> key(n + s.card.waits.getOrNull(i)?.let { "\n$it" }.orEmpty()) { grade(s.card, i + 1) } }
         addView(keys, LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(4); bottomMargin = a.dp(4) })
     }
 
-    private fun turn(deck: Deck) { if (!turned && !sending) { turned = true; draw(deck, null) } }
+    private fun auto(l: List<String>) { if (store.deckSounds && l.none(Anki::shut)) sounds.play(l) }
+
+    private fun turn(deck: Deck) {
+        val s = shown ?: return
+        if (turned || sending) return
+        turned = true; draw(deck, null); sounds.stop()
+        // The question's own sounds were already heard, so only what the answer adds is played.
+        auto(s.answer.flatMap { it.sounds } - s.question.sounds.toSet())
+    }
 
     private fun grade(card: Card, n: Int) {
         if (sending) return
-        sending = true
+        sending = true; sounds.stop(); acted = true
         for (i in 0 until childCount) getChildAt(i).alpha = .5f
         val id = store.deck; val ms = (SystemClock.elapsedRealtime() - since).coerceIn(0, 60_000)
         later({ Anki.grade(a, id, card, n, ms) }) { ok ->

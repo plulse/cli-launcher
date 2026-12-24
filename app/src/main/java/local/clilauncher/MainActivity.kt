@@ -185,7 +185,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        resumed = false; Sync.watch = null
+        resumed = false; anki.quiet(); Sync.watch = null
         NoteFeed.watchers -= notesChanged
         unregisterReceiver(power)
         main.removeCallbacks(tick)
@@ -233,7 +233,7 @@ class MainActivity : Activity() {
             addView(r, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginStart = dp(5) })
         }
         anki = AnkiPage(this, store)
-        pages = Pages(this, store, mapOf("favourites" to favourites, "anki" to anki)) { if (it == "anki" && resumed) anki.back() }.apply { panels += this; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) } }
+        pages = Pages(this, store, mapOf("favourites" to favourites, "anki" to anki)) { if (it != "anki") anki.quiet() else if (resumed) anki.back() }.apply { panels += this; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) } }
         home = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(column().apply { setPadding(dp(6), 0, dp(6), 0); addView(panel("clock", top)); addView(pair); if (BuildConfig.NOTES) addView(panel("notifications", notes)); addView(pages) })
@@ -447,6 +447,7 @@ class MainActivity : Activity() {
             }
             it.addView(row("home panel", store.pages.joinToString(", ")) { choosePages() })
             if ("anki" in store.pages) it.addView(row("deck images", if (store.deckImages) "on" else "off") { store.deckImages = !store.deckImages; anki.refresh(); options() })
+            if ("anki" in store.pages) it.addView(row("deck sounds", if (store.deckSounds) "play by themselves" else "on tap") { store.deckSounds = !store.deckSounds; options() })
             it.addView(row("notes file", if (store.syncFile.isEmpty()) "off" else store.syncName) { notesFile() })
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
@@ -795,7 +796,7 @@ class MainActivity : Activity() {
     /** Asks Shizuku for permission by running a command that does nothing. */
     fun allowShell(then: () -> Unit) = Shell.run(this, listOf("true")) { r ->
         if (isDestroyed) return@run
-        when (r) { Shell.OK -> then(); Shell.NOT_RUNNING -> tell("Start Shizuku first. AnkiDroid keeps its pictures where other apps can't read them.", WARN); Shell.REFUSED -> tell("Allow CLI Launcher in the Shizuku app, then try again.", WARN); else -> tell("That did not work: $r", WARN) }
+        when (r) { Shell.OK -> then(); Shell.NOT_RUNNING -> tell("Start Shizuku first. AnkiDroid keeps its pictures and sounds where other apps can't read them.", WARN); Shell.REFUSED -> tell("Allow CLI Launcher in the Shizuku app, then try again.", WARN); else -> tell("That did not work: $r", WARN) }
     }
 
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
