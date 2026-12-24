@@ -1,3 +1,6 @@
+## 1.8.0 (build 15), 2026-12-24
+The battery box shows the batteries of connected Bluetooth devices in place of the phone's. Tap the box once to allow it.
+
 ## 1.7.3 (build 14), 2026-12-24
 Green widgets have more contrast, so strong colours such as share prices stay readable.
 
