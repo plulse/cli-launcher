@@ -292,11 +292,22 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         val two = CardText.show("<ruby>\u6771<rp>(</rp><rt>\u3068\u3046</rt><rp>)</rp>\u4eac<rt>\u304d\u3087\u3046</ruby>!") { null }
         assertEquals("\u6771\u4eac!", two.toString()); assertEquals(2, over(two).size); assertEquals("x", CardText.show("<ruby>x<rt></rt></ruby>") { null }.toString())
         val word = "\u5c4a\u3051\u308b"
-        anki(Triple(51, word, "$word<hr id=answer>[sound:a.mp3] [sound:b.mp3]<br>\u3068\u3069\u3051\u308b<br>Verb<br>$line<br><img src=\"x.jpg\">")); shadowOf(app).grantPermissions(Anki.ALLOW)
-        FakeAnki.deck = "Core 2k/6k Japanese"; FakeAnki.counts = "[27,917,10]"; Store(app).apply { pages = listOf("favourites", "anki"); page = "anki"; deck = 7; deckImages = false }; open(); soon("show answer"); tap("show answer"); shot("anki-reading")
+        anki(Triple(51, word, "$word<hr id=answer>[sound:a.mp3] [sound:b.mp3]<div class=\"kana\">\u3068\u3069\u3051\u308b</div><div style='font-family: Arial; font-size: 16px;'>Verb</div><div class=\"line\">$line</div><img src=\"x.jpg\">")); shadowOf(app).grantPermissions(Anki.ALLOW)
+        FakeAnki.deck = "Core 2k/6k Japanese"; FakeAnki.counts = "[27,917,10]"; FakeAnki.css = ".card { font-size: 20px } .kana { font-size: 35px } .line { font-size: 40px }"; Store(app).apply { pages = listOf("favourites", "anki"); page = "anki"; deck = 7; deckImages = false }; open(); soon("show answer"); tap("show answer"); shot("anki-reading")
         FakeAnki.deck = "Work::Steel"; FakeAnki.counts = null
         assertTrue("${texts()}", texts().none { "[" in it || "(" in it } && "play 2" in texts())
         val v = find("\u3068\u3069\u3051\u308b\nVerb\n$s") as TextView; val y = v.layout; val n = y.getLineForOffset(v.text.indexOf('\u5f7c'))
+        fun sized(w: String) = (v.text as android.text.Spanned).let { it.getSpans(it.indexOf(w), it.indexOf(w) + 1, Sized::class.java).singleOrNull()?.part }
+        assertEquals("Verb is small, as in Anki", .4f, sized("Verb")!!, .01f); assertEquals(.875f, sized("\u3068\u3069")!!, .01f); assertEquals(null, sized("\u3053\u308c")); FakeAnki.css = ""
         assertTrue("room above the line for the reading", y.getLineBaseline(n) - y.getLineTop(n) >= v.textSize * (.92f + .5f * .88f)); for (i in 0 until y.lineCount) assertTrue(y.getLineRight(i) <= v.width)
+    }
+
+    @Test fun cardSizesAreRead() {
+        fun sizes(html: String, css: String = ""): String { val m = Sizes.mark(html, css); return Regex("</?[a-z][^>]*>").replace(m, "").map { if (it.code in 0xE101..0xE4FF) "{${it.code - 0xE100}}" else "$it" }.joinToString("") }
+        assertEquals("{20}a{10}b{20}c", sizes("a<span style=\"color:red;font-size:10px\">b</span>c")); assertEquals("{20}a{40}b", sizes("a<div class='x big'>b</div>", ".big{font-size:2em}"))
+        assertEquals("{30}a{15}b", sizes("a<p><i>b</i></p>", "/* x */ .card { font-size: 30px; } @media (max-width: 9px) { .card { font-size: 5px } } p i, .no { font-size: 50% !important } i:hover { font-size: 1px }"))
+        assertEquals("only inside its parent", "{20}a{12}b", sizes("<b class=w>a</b><div id=q><b class=w>b</b></div>", "#q .w { font-size: 9pt }")); assertEquals("{40}a{16}b", sizes("<h1>a</h1><font size=3>b</font>"))
+        assertEquals("the part after the line starts afresh", "{20}a{20}b", sizes("a<hr id=answer>b")); assertEquals("broken pages are survived", "{20}a < b c", sizes("a < b </div></b>c"))
+        val s = CardText.show(Sizes.mark("<h1>big</h1>same", "")) { null } as android.text.Spanned; assertEquals("big\nsame", s.toString()); assertEquals(.5f, s.getSpans(4, 5, Sized::class.java).single().part, .01f); assertEquals(0, s.getSpans(0, 3, android.text.style.RelativeSizeSpan::class.java).size)
     }
 }

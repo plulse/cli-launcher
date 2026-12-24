@@ -132,14 +132,15 @@ abstract class Screen {
             when (u.pathSegments[0]) {
                 "decks" -> { addRow(arrayOf<Any>(1L, "Default", "[0,0,0]")); addRow(arrayOf<Any>(7L, deck, counts ?: "[1,4,${cards.size}]")) }
                 "schedule" -> { asked = a!!.toList(); if (a[1] == "7") cards.firstOrNull()?.let { addRow(arrayOf<Any>(it.first, 0, "[\"<\u20681\u2069m\",\"<10m\",\"1d\",\"4d\"]")) } }
-                else -> cards.first { "${it.first}" == u.pathSegments[1] }.let { addRow(arrayOf<Any>(it.second, it.third)) }
+                "models" -> addRow(arrayOf<Any>(if (u.pathSegments[1] == "77") css else error("no such model")))
+                else -> if (u.pathSegments.size == 2) addRow(arrayOf<Any>(77L)) else cards.first { "${it.first}" == u.pathSegments[1] }.let { addRow(arrayOf<Any>(it.second, it.third)) }
             }
         }
         override fun getType(u: android.net.Uri): String? = null
         override fun insert(u: android.net.Uri, v: android.content.ContentValues?) = null
         override fun delete(u: android.net.Uri, s: String?, a: Array<out String>?) = 0
         override fun update(u: android.net.Uri, v: android.content.ContentValues?, s: String?, a: Array<out String>?): Int { graded += v!!.getAsLong("note_id") to v.getAsInteger("answer_ease"); cards = cards.drop(1); return 1 }
-        companion object { var deck = "Work::Steel"; var counts: String? = null; var cards: List<Triple<Long, String, String>> = emptyList(); var graded = ArrayList<Pair<Long, Int>>(); var asked: List<String> = emptyList() }
+        companion object { var css = ""; var deck = "Work::Steel"; var counts: String? = null; var cards: List<Triple<Long, String, String>> = emptyList(); var graded = ArrayList<Pair<Long, Int>>(); var asked: List<String> = emptyList() }
     }
     protected fun anki(vararg c: Triple<Long, String, String>) { FakeAnki.cards = c.toList(); FakeAnki.graded.clear(); install("AnkiDroid", Anki.PKG); Robolectric.buildContentProvider(FakeAnki::class.java).create("com.ichi2.anki.flashcards") }
     protected val q1 = "<style>.card{color:black;background:white}</style><div>Yield strength of <b>Grade 350</b>?</div>"

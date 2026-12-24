@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 
 data class Deck(val id: Long, val name: String, val new: Int, val learning: Int, val due: Int)
 /** The card AnkiDroid would show next, and how long each of its four grades would put it off for. */
-data class Card(val note: Long, val ord: Int, val question: String, val answer: String, val waits: List<String>)
+data class Card(val note: Long, val ord: Int, val question: String, val answer: String, val waits: List<String>, val css: String = "")
 
 /** AnkiDroid's own interface for other apps. Every call can be slow, so none belong on the main thread. */
 object Anki {
@@ -52,8 +52,14 @@ object Anki {
         if (!q.moveToFirst()) null else Triple(q.getLong(0), q.getInt(1), JSONArray(q.getString(2)).let { a -> List(a.length()) { i -> a.getString(i).filter { it !in '\u2066'..'\u2069' } } })
     }
 
+    /** The style sheet of a card, or nothing. A card can be shown without it. */
+    private fun style(c: Context, note: Long) = runCatching {
+        val kind = ask(c, Uri.withAppendedPath(ROOT, "notes/$note"), arrayOf("mid")) { q -> if (q.moveToFirst()) q.getLong(0) else 0 }
+        ask(c, Uri.withAppendedPath(ROOT, "models/$kind"), arrayOf("css")) { q -> if (q.moveToFirst()) q.getString(0) else null }
+    }.getOrNull().orEmpty()
+
     fun card(c: Context, deck: Long): Card? = next(c, deck)?.let { (note, ord, waits) ->
-        ask(c, Uri.withAppendedPath(ROOT, "notes/$note/cards/$ord"), arrayOf("question", "answer")) { q -> if (q.moveToFirst()) Card(note, ord, q.getString(0), q.getString(1), waits) else error("AnkiDroid did not give the card") }
+        ask(c, Uri.withAppendedPath(ROOT, "notes/$note/cards/$ord"), arrayOf("question", "answer")) { q -> if (q.moveToFirst()) Card(note, ord, q.getString(0), q.getString(1), waits, style(c, note)) else error("AnkiDroid did not give the card") }
     }
 
     /**
@@ -101,7 +107,7 @@ object CardText {
     fun tidy(html: String) = html
         .cut("<style\\b.*?</style>").cut("<script\\b.*?</script>").cut("<!--.*?-->")
         .cut("\\[\\[type:.*?]]").cut("\\[anki:tts.*?\\[/anki:tts]").cut("\\[anki:play.*?]", "[speech]")
-        .cut("<rp\\b.*?</rp>").let { RUBY.replace(it) { m -> PAIR.replace(m.groupValues[1].cut("</?(rb|rtc)\\b[^>]*>")) { p -> "$BASE${p.groupValues[1].trim()}$OVER${p.groupValues[2].trim()}$END" } } }.cut("<rt\\b[^>]*>(.*?)</rt>", "($1)")
+        .cut("<rp\\b.*?</rp>").let { RUBY.replace(it) { m -> PAIR.replace(m.groupValues[1].cut("</?(rb|rtc)\\b[^>]*>")) { p -> "$BASE${p.groupValues[1].trim()}$OVER${p.groupValues[2].cut("<[^>]*>").trim()}$END" } } }.cut("<rt\\b[^>]*>(.*?)</rt>", "($1)")
         .cut("</t[dh]>", "&nbsp; ").cut("</tr>", "<br>").cut("<hr\\b[^>]*>", "<br>--------<br>")
         // Indents and bullets at the margin don't suit centred text, so a list becomes lines that start with a dot.
         .cut("<li\\b[^>]*>", "<br>• ").cut("</li>").cut("<[uo]l\\b[^>]*>").cut("</[uo]l>", "<br>").cut("</?(blockquote|center|dl|dt|dd)\\b[^>]*>", "<br>")
@@ -116,7 +122,7 @@ object CardText {
     fun pictures(html: String) = IMG.findAll(html).map { Uri.decode(Html.fromHtml(it.groupValues.drop(1).first { g -> g.isNotEmpty() || it.groupValues.drop(1).all(String::isEmpty) }, 0).toString()) }.toList()
 
     /** [draw] gives a picture by name. Without one its place is marked with [missing]. The card's own colours are dropped, as they were chosen for a white page. */
-    fun show(html: String, missing: String = "[picture]", draw: (String) -> Drawable?): CharSequence {
+    fun show(html: String, missing: String = "[picture]", least: Float = 0f, draw: (String) -> Drawable?): CharSequence {
         val found = HashMap<String, Drawable>()
         // Each sound has a button under the text instead.
         val marked = IMG.replace(SOUND.replace(tidy(html), "")) { m ->
@@ -128,6 +134,7 @@ object CardText {
         s.getSpans(0, s.length, BackgroundColorSpan::class.java).forEach { s.removeSpan(it) }
         s.getSpans(0, s.length, URLSpan::class.java).forEach { s.removeSpan(it) }
         s.getSpans(0, s.length, android.text.style.AlignmentSpan::class.java).forEach { s.removeSpan(it) }
+        Sizes.apply(s, least)
         MARKED.findAll(s).toList().asReversed().forEach { m ->
             val from = m.range.first; val base = m.groups[1]!!.range; val word = m.groupValues[1]; val over = m.groupValues[2].trim()
             s.delete(base.last + 1, m.range.last + 1); s.delete(from, from + 1)
@@ -220,9 +227,9 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
                     if (b == null) { if (!Shell.ready()) shut = true; return null }
                     return scaled(b, wide)
                 }
-                fun part(html: String) = Part(CardText.show(html, if (images) "[picture]" else "", ::draw), CardText.sounds(html))
-                val q = part(c.question)
-                Shown(c, q, CardText.parts(c.answer).map(::part).filter { it.text.isNotEmpty() || it.sounds.isNotEmpty() }, shut || CardText.sounds(c.answer + c.question).any(Anki::shut))
+                fun part(html: String) = Part(CardText.show(html, if (images) "[picture]" else "", 12 * resources.displayMetrics.scaledDensity, ::draw), CardText.sounds(html))
+                val q = part(Sizes.mark(c.question, c.css))
+                Shown(c, q, CardText.parts(Sizes.mark(c.answer, c.css)).map(::part).filter { it.text.isNotEmpty() || it.sounds.isNotEmpty() }, shut || CardText.sounds(c.answer + c.question).any(Anki::shut))
             }
         }) { (deck, s) ->
             if (deck == null) { store.deck = 0; pick(); return@later }
