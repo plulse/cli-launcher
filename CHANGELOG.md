@@ -1,3 +1,6 @@
+## 1.7.3 (build 14), 2026-12-24
+Green widgets have more contrast, so strong colours such as share prices stay readable.
+
 ## 1.7.2 (build 13), 2026-12-24
 Anki cards show readings above their words and follow the text sizes set in the card. Sound numbers are gone from the text, and nothing marks a picture when deck images are off.
 
