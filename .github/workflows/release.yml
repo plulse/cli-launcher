@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: Test
-        run: ./gradlew testFullDebugUnitTest testBasicDebugUnitTest
+        run: ./gradlew testFullDebugUnitTest
       - name: Build and sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}

@@ -92,7 +92,6 @@ abstract class Screen {
         File("build/shots").apply { mkdirs() }.resolve("$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    protected fun fullOnly() = org.junit.Assume.assumeTrue(BuildConfig.NOTES)
 
     protected fun picture(): android.net.Uri {
         val b = Bitmap.createBitmap(1200, 1600, Bitmap.Config.ARGB_8888); val c = Canvas(b)

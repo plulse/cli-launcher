@@ -138,7 +138,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         RuntimeEnvironment.setQualifiers("w462dp-h511dp-land-320dpi")
         val made = Robolectric.buildActivity(CoverActivity::class.java).setup(); val c = made.get(); val v = c.window.decorView; settle(); shot("cover-page", v)
         val t = texts(v); assertTrue("$t", t.containsAll(listOf("phone", "spotify", "prev", "play", "next", "5 min", "close")))
-        assertEquals(BuildConfig.NOTES, "Sample: quote" in t)
+        assertTrue("Sample: quote" in t)
         fun press(s: String) { var x = find(s, v) ?: error("no $s in ${texts(v)}"); while (!x.hasOnClickListeners()) x = x.parent as View; x.performClick(); settle() }
         press("5 min"); assertTrue(Store(app).timerEnd > 0); assertTrue("stop" in texts(v)); press("stop"); assertEquals(0L, Store(app).timerEnd)
         press("spotify"); assertEquals("com.spotify.music", shadowOf(c).nextStartedActivity.component!!.packageName)

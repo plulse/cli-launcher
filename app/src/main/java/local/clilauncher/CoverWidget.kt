@@ -58,7 +58,7 @@ class CoverWidget : AppWidgetProvider() {
                 }
             }
             setTextViewText(R.id.empty, if (NoteFeed.service == null) "notifications not connected" else "no notifications")
-            setViewVisibility(R.id.empty, if (BuildConfig.NOTES && groups.isEmpty()) View.VISIBLE else View.GONE)
+            setViewVisibility(R.id.empty, if (groups.isEmpty()) View.VISIBLE else View.GONE)
         }
 
         /** Samsung wants the screen named: 0 is the main one, 1 the front. */

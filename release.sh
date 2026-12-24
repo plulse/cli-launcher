@@ -16,9 +16,9 @@ B=$(($(git log --all --format= -p -- BUILD | sed -n 's/^+\([0-9][0-9]*\)$/\1/p' 
 git add -A && git diff --cached --quiet || git commit -qm "$NOTES"
 echo "$V" > VERSION; echo "$B" > BUILD
 printf '## %s (build %s), %s\n%s\n\n' "$V" "$B" "$(date +%F)" "$NOTES" | cat - CHANGELOG.md > CHANGELOG.new
-if ! gradle -q --parallel --configuration-cache testFullDebugUnitTest testBasicDebugUnitTest assembleRelease; then rm CHANGELOG.new; git checkout -q VERSION BUILD; echo "Not released: tests or build failed."; exit 1; fi
+if ! gradle -q --parallel --configuration-cache testFullDebugUnitTest assembleFullRelease; then rm CHANGELOG.new; git checkout -q VERSION BUILD; echo "Not released: tests or build failed."; exit 1; fi
 mv CHANGELOG.new CHANGELOG.md
-mkdir -p dist && for E in full basic; do cp "app/build/outputs/apk/$E/release/app-$E-release.apk" "dist/cli-launcher-$V-$E.apk"; done
+mkdir -p dist && cp app/build/outputs/apk/full/release/app-full-release.apk "dist/cli-launcher-$V-full.apk"
 git add -A && git commit -qm "Release $V" ${TRAILER:+-m "$TRAILER"} && git tag -a "v$V" -m "$NOTES"
 git bundle create -q dist/cli-launcher-history.bundle --all
-echo "Released $V, build $B: dist/cli-launcher-$V-full.apk and -basic.apk"
+echo "Released $V, build $B: dist/cli-launcher-$V-full.apk"
