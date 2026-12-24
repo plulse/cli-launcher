@@ -137,17 +137,26 @@ class Apps(private val c: Context, private val store: Store) {
     }
 
     companion object {
-        /** Turns any colours into shades of the theme's green. Used for icons and widgets. */
+        /** Turns any colours into shades of the theme's green. Used for icons. */
         val GREEN = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
             0f, 0f, 0f, 0f, 0f,
             .28f, .55f, .09f, 0f, 0f,
             .08f, .16f, .03f, 0f, 0f,
             0f, 0f, 0f, 1f, 0f)))
-        /** The same with light and dark swapped, so that something made for a white page sits on black. */
+        /**
+         * The same for widgets, with more contrast. Going by plain brightness, strong colours such as the red and green
+         * of share prices come out too dark to read, so here every colour counts for more and what is nearly black is darkened.
+         */
+        val WIDGET = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+            0f, 0f, 0f, 0f, 0f,
+            0.368f, 0.874f, 0.322f, 0f, -41.4f,
+            0.110f, 0.261f, 0.096f, 0f, -12.4f,
+            0f, 0f, 0f, 1f, 0f)))
+        /** For a widget made for a white page: light and dark are swapped first, so that it sits on black. */
         val INVERTED = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
             0f, 0f, 0f, 0f, 0f,
-            -.28f, -.55f, -.09f, 0f, 235f,
-            -.08f, -.16f, -.03f, 0f, 69f,
+            -0.644f, -0.644f, -0.644f, 0f, 488.1f,
+            -0.193f, -0.193f, -0.193f, 0f, 145.9f,
             0f, 0f, 0f, 1f, 0f)))
     }
 }

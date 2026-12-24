@@ -310,4 +310,14 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         assertEquals("the part after the line starts afresh", "{20}a{20}b", sizes("a<hr id=answer>b")); assertEquals("broken pages are survived", "{20}a < b c", sizes("a < b </div></b>c"))
         val s = CardText.show(Sizes.mark("<h1>big</h1>same", "")) { null } as android.text.Spanned; assertEquals("big\nsame", s.toString()); assertEquals(.5f, s.getSpans(4, 5, Sized::class.java).single().part, .01f); assertEquals(0, s.getSpans(0, 3, android.text.style.RelativeSizeSpan::class.java).size)
     }
+
+    @Test fun widgetColoursStayReadable() {
+        fun seen(f: android.graphics.ColorFilter, c: Int): Int { val b = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888); Canvas(b).drawColor(0); Canvas(b).drawRect(0f, 0f, 1f, 1f, android.graphics.Paint().apply { color = c; colorFilter = f }); val p = b.getPixel(0, 0); assertEquals(0, android.graphics.Color.red(p)); return android.graphics.Color.green(p) }
+        fun rgb(r: Int, g: Int, b: Int) = android.graphics.Color.rgb(r, g, b)
+        // Colours measured from the user's share price, music and lamp widgets.
+        val card = seen(Apps.WIDGET, rgb(34, 34, 34)); val up = seen(Apps.WIDGET, rgb(10, 165, 70)); val down = seen(Apps.WIDGET, rgb(235, 60, 70)); val white = seen(Apps.WIDGET, -1)
+        assertTrue("$card $up $down $white", card < 25 && up > 110 && down > 110 && kotlin.math.abs(up - down) < 25 && white > 225 && white - up > 80 && white - down > 80)
+        assertTrue("brighter than the icons' filter", up > seen(Apps.GREEN, rgb(10, 165, 70)) + 25)
+        val page = seen(Apps.INVERTED, rgb(243, 246, 251)); val faint = seen(Apps.INVERTED, rgb(170, 175, 180)); assertTrue("$page $faint", page < 25 && faint > 125 && seen(Apps.INVERTED, rgb(30, 60, 120)) > 200)
+    }
 }

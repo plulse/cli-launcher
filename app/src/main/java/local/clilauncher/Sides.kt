@@ -324,7 +324,7 @@ class WidgetSide(a: MainActivity, private val store: Store, private val apps: Ap
     /** Drawn as one picture first, so that the filter covers everything the widget shows, now and after it updates. */
     private fun tint(id: Int, v: View) {
         if ("$id" in store.colourWidgets) v.setLayerType(LAYER_TYPE_NONE, null)
-        else v.setLayerType(LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = if (inverted(id)) Apps.INVERTED else Apps.GREEN })
+        else v.setLayerType(LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = if (inverted(id)) Apps.INVERTED else Apps.WIDGET })
     }
 
     /** Looks at what a widget really shows, which can change with the time of day, and swaps its shades if it is made for a light screen. */
