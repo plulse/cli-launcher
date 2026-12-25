@@ -115,7 +115,7 @@ class FeaturesTest : Screen() {
     @Test fun settingsComeBack() {
         type("routine work = 1+1, 2+2"); type("button 2 work"); type("alias tunes = spotify"); type("move spotify music"); type("transparency 70"); type("note not in the file")
         store.icons = 2; val before = store.favourites
-        type("options"); tap("settings backup"); shot("backup"); tap("save to a file"); assertEquals(Intent.ACTION_CREATE_DOCUMENT, shadowOf(a).nextStartedActivityForResult.intent.action)
+        type("options"); tap("notes + backup"); tap("settings backup"); shot("backup"); tap("save to a file"); assertEquals(Intent.ACTION_CREATE_DOCUMENT, shadowOf(a).nextStartedActivityForResult.intent.action)
         val f = File(app.cacheDir, "s.json"); result(9, f); soon("settings saved"); assertFalse("not in the file" in f.readText())
         store.icons = 0; store.favourites = emptyList(); type("routine del work"); type("button 2 torch"); type("unalias tunes"); type("transparency 10"); type("routine later = 3+3"); type("note newer")
         result(10, f); soon("asks first") { "replace" in texts() }; shot("backup-ask"); assertEquals("nothing yet", 10, store.transparency); tap("cancel"); assertEquals(10, store.transparency)

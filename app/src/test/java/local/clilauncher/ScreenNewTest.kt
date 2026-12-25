@@ -99,7 +99,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         type("button tasks"); repeat(2) { tap("tasks"); assertEquals("notes", a.sideOpen); back(); assertEquals(null, a.sideOpen) }
         target("torch").performLongClick(); settle(); tap("reminders"); type("button 2 spotify"); type("version"); shot("buttons")
         open(); assertEquals("remembered", listOf("tasks", "spotify", "reminders"), Store(app).buttons); assertTrue("${texts()}", texts().takeLast(5) == listOf("apps", "tasks", "spotify", "reminders", "options"))
-        tap("options"); tap("buttons"); tap("button 3"); tap("timer"); tap("timer"); assertTrue("the timer choices open", "30" in texts()); tap("timer"); assertFalse("30" in texts())
+        tap("options"); tap("buttons"); tap("home buttons"); tap("button 3"); tap("timer"); tap("timer"); assertTrue("the timer choices open", "30" in texts()); tap("timer"); assertFalse("30" in texts())
         assertTrue(type("button 4 today").startsWith("Use: button 1 to 3"))
         // Someone coming from 1.4.0 keeps the one button they chose.
         app.getSharedPreferences("cli", 0).edit().remove("buttons").putString("button", "weight").commit(); assertEquals(listOf("weight", "timer", "torch"), Store(app).buttons)
@@ -115,7 +115,18 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         shot("moving"); at(MotionEvent.ACTION_UP, .9f)
     }
 
-    @Test fun optionsPanel() { tap("options"); shot("options"); tap("app icons"); assertEquals(1, Store(app).icons) }
+    @Test fun optionsPages() {
+        val back = { (a.javaClass.superclass!!.takeIf { it == MainActivity::class.java } ?: MainActivity::class.java).getDeclaredMethod("back").apply { isAccessible = true }.invoke(a); settle() }
+        type("options"); assertFalse("nothing to set up", "setup" in texts()); val on = android.provider.Settings.Secure.getString(app.contentResolver, "enabled_notification_listeners")
+        android.provider.Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ""); type("options"); assertTrue("setup" in texts()); shot("options-setup"); android.provider.Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", on)
+        type("options"); tap("buttons"); tap("pull-down tiles"); tap("tile 1"); shot("tile-page"); assertTrue("< tiles" in texts())
+        tap("< tiles"); assertTrue("tile 4" in texts()); back(); assertTrue("home buttons" in texts()); back(); assertTrue("other apps" in texts()); back(); assertFalse("back closes it", "other apps" in texts())
+        tap("options"); tap("look"); tap("options"); assertFalse("the button closes any page", "app icons" in texts())
+        type("options tiles"); assertTrue("tile 4" in texts()); type("options look"); assertTrue("app icons" in texts()); type("background"); assertTrue("app icons" in texts()); type("options menus"); assertTrue("when something is shared" in texts())
+        prompt.setText("half"); settle(); back(); assertEquals("", prompt.text.toString()); assertTrue("typing is cleared first", "when something is shared" in texts())
+        assertTrue("options, then look, home" in type("options nonsense")); Cmd.PAGES.keys.forEach { p -> type("options $p"); assertTrue(p, texts().any { it.startsWith("< ") }) }
+    }
+    @Test fun optionsPanel() { tap("options"); shot("options"); tap("look"); shot("look"); tap("app icons"); assertEquals(1, Store(app).icons) }
 
     @Test fun coverWidgetDraws() {
         type("timer 10")
@@ -151,7 +162,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
     @Test fun frontButtonsCanBeChanged() {
         assertEquals("front 1: torch", type("front 1 torch")); assertEquals("front 4: spotify", type("front 4 spotify")); type("front 3 tasks")
         assertTrue(type("front 2 weight").startsWith("weight won't work there")); assertTrue(type("front 5 torch").startsWith("Use: front 1 to 4")); assertTrue(type("front 2 zzz").startsWith("Not found"))
-        tap("options"); tap("front screen"); tap("front 2"); shot("front-choose"); tap("today"); assertEquals(listOf("torch", "today", "tasks", "spotify"), Store(app).frontButtons)
+        tap("options"); tap("buttons"); tap("front screen"); tap("front 2"); shot("front-choose"); tap("today"); assertEquals(listOf("torch", "today", "tasks", "spotify"), Store(app).frontButtons)
         type("task order plate"); shadowOf(app).grantPermissions(android.Manifest.permission.READ_CALENDAR)
         val day = java.time.LocalDate.now(); val j = day.toEpochDay() + 2440588
         fake("com.android.calendar", arrayOf(1L, "Sample: site visit", day.atTime(9, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli(), 0, j, j))
@@ -179,7 +190,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
 
     @Test fun ankiPageStudiesADeck() {
         anki(Triple(11, q1, "$q1<hr id=answer>350 MPa [sound:a.mp3]"), Triple(12, q2, q2.replace("[...]", "7850 kg/m\u00b3")))
-        tap("options"); tap("home panel"); shot("panels"); tap("[ ] anki"); assertEquals(listOf("favourites", "anki"), Store(app).pages)
+        tap("options"); tap("home screen"); tap("home panel"); shot("panels"); tap("[ ] anki"); assertEquals(listOf("favourites", "anki"), Store(app).pages)
         tap("tap to allow AnkiDroid"); assertEquals(Anki.ALLOW, shadowOf(a).lastRequestedPermission.requestedPermissions.single())
         shadowOf(app).grantPermissions(Anki.ALLOW); a.onRequestPermissionsResult(2, arrayOf(Anki.ALLOW), intArrayOf(0)); settle()
         soon("Work / Steel"); assertTrue("choose a deck" in texts()); shot("anki-decks"); tap("Work / Steel"); type("version"); soon("show answer"); shot("anki-question")
@@ -201,7 +212,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         Store(app).apply { pages = listOf("anki"); deck = 7 }; open(); soon("show answer"); shot("anki-picture")
         fun drawn() = texts().single { it.startsWith("Density") }.contains('\uFFFC')
         assertTrue("${texts()}", drawn()); assertFalse("pictures and sounds need Shizuku" in texts())
-        tap("options"); tap("deck images"); assertFalse(Store(app).deckImages); soon("no picture") { !drawn() }; assertTrue("${texts()}", texts().none { "[picture]" in it }); assertFalse("pictures and sounds need Shizuku" in texts())
+        tap("options"); tap("home screen"); shot("home-options"); tap("deck images"); assertFalse(Store(app).deckImages); soon("no picture") { !drawn() }; assertTrue("${texts()}", texts().none { "[picture]" in it }); assertFalse("pictures and sounds need Shizuku" in texts())
         assertEquals(null, Anki.media(app, "../../secret.png"))
         // With one page a swipe on it opens the sidebar, as before.
         flick(.2f, .9f); assertEquals("notes", a.sideOpen)
@@ -213,7 +224,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         flick(.8f, .3f); assertEquals("favourites", Store(app).page); flick(.3f, .8f); assertEquals("anki", Store(app).page); flick(.3f, .8f); assertTrue("phone" in texts())
         flick(.5f, .52f); assertTrue("too short a swipe does nothing", "phone" in texts()); target("phone").performClick(); settle(); assertEquals("opening phone", a.answer)
         pull(.2f, .9f, .08f); assertEquals("elsewhere the sidebars still open", "notes", a.sideOpen); back()
-        tap("options"); tap("home panel"); tap("[x] anki"); tap("[x] favourites"); assertEquals("One has to stay on.", a.answer); assertEquals(listOf("favourites"), Store(app).pages)
+        tap("options"); tap("home screen"); tap("home panel"); tap("[x] anki"); tap("[x] favourites"); assertEquals("One has to stay on.", a.answer); assertEquals(listOf("favourites"), Store(app).pages)
     }
 
     @Test fun missingAnkiDroidIsSaid() { Store(app).pages = listOf("anki"); open(); assertTrue("AnkiDroid is not installed." in texts()) }
@@ -221,7 +232,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
     @Test fun notesFileIsSetUpInOptions() {
         SyncTest.Cloud.file = File.createTempFile("cloud", ".json"); SyncTest.Cloud.offline = false; SyncTest.Cloud.lose = false
         Robolectric.buildContentProvider(SyncTest.Cloud::class.java).create("cloud.test"); type("note check welds")
-        tap("options"); shot("options"); tap("notes file"); shot("notes-file"); tap("new file")
+        tap("options"); tap("notes + backup"); tap("notes file"); shot("notes-file"); tap("new file")
         val i = shadowOf(a).nextStartedActivityForResult.intent; assertEquals(Intent.ACTION_CREATE_DOCUMENT, i.action); assertEquals("cli-notes.json", i.getStringExtra(Intent.EXTRA_TITLE))
         shadowOf(a).receiveResult(i, android.app.Activity.RESULT_OK, Intent().setData(android.net.Uri.parse("content://cloud.test/document/1"))); settle()
         assertTrue("check welds" in SyncTest.Cloud.file.readText()); ShadowLooper.idleMainLooper(21, TimeUnit.SECONDS); settle()
@@ -246,7 +257,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS); heard(3); ShadowLooper.idleMainLooper(600, TimeUnit.MILLISECONDS); settle(); assertEquals("each once, without the question again", 3, made.size)
         tap("good\n1d"); soon("show answer"); heard(4); assertTrue("a card with only a sound", "play" in texts())
         tap("play"); heard(5); screen.pause(); settle(); assertEquals("leaving stops it", org.robolectric.shadows.ShadowMediaPlayer.State.END, made.last().state); screen.resume(); settle(); assertEquals(5, made.size)
-        tap("options"); tap("deck sounds"); assertFalse(Store(app).deckSounds); tap("show answer"); settle(); assertEquals("only on tap", 5, made.size)
+        tap("options"); tap("home screen"); tap("deck sounds"); assertFalse(Store(app).deckSounds); tap("show answer"); settle(); assertEquals("only on tap", 5, made.size)
         // Speech made by AnkiDroid itself is marked, since its words are not given out.
         assertEquals("hi [speech]", CardText.show("hi [anki:play:q:0]") { null }.toString())
     }
@@ -336,7 +347,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         val phone = MainActivity::class.java.getDeclaredField("battery").apply { isAccessible = true }
         fun phoneShown() = (phone.get(a) as android.view.View).isShown
         assertTrue("without permission the phone's level stays", phoneShown() && "Sample Buds" !in texts())
-        type("options"); tap("bluetooth batteries"); assertEquals(android.Manifest.permission.BLUETOOTH_CONNECT, shadowOf(a).lastRequestedPermission.requestedPermissions.single())
+        type("options home"); tap("bluetooth batteries"); assertEquals(android.Manifest.permission.BLUETOOTH_CONNECT, shadowOf(a).lastRequestedPermission.requestedPermissions.single())
         shadowOf(app).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT); a.onRequestPermissionsResult(2, arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), intArrayOf(0))
         soon("Sample Buds"); assertTrue("64%" in texts() && "90%" in texts() && "Sample watch with a long name" in texts()); assertFalse("Mouse" in texts() || "Speaker" in texts() || phoneShown())
         fun at(s: String) = IntArray(2).also { find(s)!!.getLocationOnScreen(it) }
@@ -345,7 +356,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         assertEquals("side by side", at("64%")[1], at("90%")[1]); assertTrue(at("64%")[0] < at("Sample watch with a long name")[0]); assertEquals("the timer still fits: ${clock.text}", 1, clock.lineCount)
         shadowOf(mouse).setBatteryLevel(20); shadowOf(mouse).setConnected(true); changed("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"); soon("Mouse"); shot("gear-three"); shadowOf(mouse).setBatteryLevel(-1)
         shadowOf(watch).setConnected(false); shadowOf(buds).setBatteryLevel(63); changed("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"); soon("63%"); assertFalse("90%" in texts()); shot("gear-one"); assertTrue("the timer grows back", timerWide() > narrow * 1.3)
-        type("options"); tap("bluetooth batteries"); soon("switched off") { phoneShown() }; tap("bluetooth batteries"); soon("63%")
+        type("options home"); tap("bluetooth batteries"); soon("switched off") { phoneShown() }; tap("bluetooth batteries"); soon("63%")
         shadowOf(buds).setConnected(false); changed(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED); soon("back to the phone") { phoneShown() }
         shadowOf(buds).setConnected(true); b.setEnabled(false); changed(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED); assertTrue(phoneShown())
     }

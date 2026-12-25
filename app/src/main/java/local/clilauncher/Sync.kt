@@ -94,7 +94,7 @@ object Sync {
     }
 
     private fun failed(c: Context, s: Store, e: Throwable) {
-        s.syncError = when (e) { is NotOurs -> e.message!!; is SecurityException -> "choose the file again in options"; else -> "the file could not be reached" }
+        s.syncError = when (e) { is NotOurs -> e.message!!; is SecurityException -> "choose the file again in options notes"; else -> "the file could not be reached" }
         done(c)
     }
 

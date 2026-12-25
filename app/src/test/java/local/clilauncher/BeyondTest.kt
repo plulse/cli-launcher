@@ -49,7 +49,7 @@ class BeyondTest : Screen() {
 
     @Test fun homeThingsHappenAtHome() {
         over(PromptActivity::class.java); prompt.setText("tasks"); prompt.onEditorAction(2); settle(); assertEquals("notes", backHome().sideOpen)
-        over(PromptActivity::class.java); tap("options"); backHome(); assertTrue("background" in texts())
+        over(PromptActivity::class.java); tap("options"); backHome(); assertTrue("other apps" in texts()); over(PromptActivity::class.java); prompt.setText("options look"); prompt.onEditorAction(2); settle(); backHome(); assertTrue("background" in texts())
         over(PromptActivity::class.java); tap("apps"); assertTrue(backHome().drawerOpen); a.showDrawer(false)
         type("routine mix = 1+1, transparency 40"); over(PromptActivity::class.java); prompt.setText("mix"); prompt.onEditorAction(2); settle(); assertEquals(50, Store(app).transparency); backHome(); assertTrue(a.answer, a.answer.startsWith("mix\n= 2")); assertEquals(40, Store(app).transparency)
         screen.pause().resume(); settle(); assertEquals("only once", 40, Store(app).transparency)
@@ -67,7 +67,7 @@ class BeyondTest : Screen() {
         val t = tile(1); t.onStartListening(); assertEquals("timer 10", t.qsTile.label); assertEquals(Tile.STATE_INACTIVE, t.qsTile.state)
         t.onClick(); assertTrue(Store(app).timerEnd > System.currentTimeMillis()); assertEquals(Tile.STATE_ACTIVE, t.qsTile.state); assertTrue(t.qsTile.subtitle!!.startsWith("until ")); t.onClick(); assertEquals(0L, Store(app).timerEnd)
         assertEquals("tile 3: work", type("tile 3 work")); tile(2).let { it.onStartListening(); assertEquals("work", it.qsTile.label) }
-        type("options"); tap("rest of the phone"); shot("beyond"); tap("pull-down tiles"); tap("tile 1"); shot("tile-choose"); tap("today"); assertEquals("today", Store(app).tiles[0]); assertTrue(Cmd.parse("tile 5 x") is Cmd.Usage)
+        type("options"); tap("other apps"); shot("beyond"); tap("< options"); tap("buttons"); tap("pull-down tiles"); tap("tile 1"); shot("tile-choose"); tap("today"); assertEquals("today", Store(app).tiles[0]); assertTrue(Cmd.parse("tile 5 x") is Cmd.Usage)
     }
 
     // ---- text from other apps
@@ -91,7 +91,7 @@ class BeyondTest : Screen() {
     private fun offered(action: String) = app.packageManager.queryIntentActivities(Intent(action).setType("text/plain"), 0).filter { it.activityInfo.packageName == app.packageName }.map { it.activityInfo.name.substringAfterLast('.') }.toSet()
     @Test fun menusCanBeShortened() {
         assertEquals(setOf("TextNote", "TextUnits", "TextEvent"), offered(Intent.ACTION_PROCESS_TEXT)); assertEquals(setOf("ShareNote", "ShareTask", "ShareUnits", "ShareEvent"), offered(Intent.ACTION_SEND))
-        type("options"); tap("rest of the phone"); tap("text and share menus"); shot("menus"); listOf("save as note", "convert units", "add event", "one entry, asks which").forEach { tap(it) }
+        type("options"); tap("other apps"); tap("text and share menus"); shot("menus"); listOf("save as note", "convert units", "add event", "one entry, asks which").forEach { tap(it) }
         assertEquals(setOf("TextAny"), offered(Intent.ACTION_PROCESS_TEXT)); assertEquals("sharing is as it was", 4, offered(Intent.ACTION_SEND).size); tap("add event"); assertEquals(setOf("TextAny", "TextEvent"), offered(Intent.ACTION_PROCESS_TEXT))
         assertTrue(text("ShareUnits", Intent.EXTRA_TEXT, "80 kg")!!.hasExtra(RunActivity.SHOW)); assertTrue(text("ShareEvent", Intent.EXTRA_TEXT, "lunch tomorrow 1pm")!!.hasExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME))
         val i = text("TextAny", Intent.EXTRA_PROCESS_TEXT, "80 kg of plate")!!; assertTrue("asks first", Notebook(Store(app)).let { it.notes.isEmpty() && it.tasks.isEmpty() })

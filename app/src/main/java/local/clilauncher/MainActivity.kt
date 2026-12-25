@@ -194,7 +194,7 @@ open class MainActivity : Activity() {
         main.removeCallbacks(tick); tick.run()
         showNotes()
         resumed = true; if (pages.page == "anki") anki.back()
-        Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (showing == "notes file") notesFile() }; Sync.retry(this)
+        Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (page == "notes file") notesFile() }; Sync.retry(this)
         if (setupShowing) setup()
         passOn()
     }
@@ -211,7 +211,7 @@ open class MainActivity : Activity() {
     /** The home button was pressed while already home. */
     override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (floating) { setIntent(i); stopReply(); prompt.setText(""); say {}; begin(i); return }; if (i.hasCategory(Intent.CATEGORY_HOME)) { stopReply(); prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
 
-    private fun back() { if (floating) { if (replying != null) stopReply() else finish(); return }; if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else { stopReply(); prompt.setText("") }; hideKeyboard() }
+    private fun back() { if (floating) { if (replying != null) stopReply() else finish(); return }; if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else if (up != null && replying == null && prompt.text.isEmpty()) up?.invoke() else { stopReply(); prompt.setText("") }; hideKeyboard() }
 
     private fun reload(first: Boolean = false) {
         thread {
@@ -414,7 +414,7 @@ open class MainActivity : Activity() {
         tell("Loading picture...", DIM)
         thread {
             val ok = runCatching { Background.copy(this, from) }.isSuccess
-            main.post { if (isDestroyed) return@post; if (ok) { picture.setImageDrawable(null); store.background = mode; showBackground(); options() } else tell("That picture could not be read.", WARN) }
+            main.post { if (isDestroyed) return@post; if (ok) { picture.setImageDrawable(null); store.background = mode; showBackground(); look() } else tell("That picture could not be read.", WARN) }
         }
     }
 
@@ -442,13 +442,13 @@ open class MainActivity : Activity() {
     private val tileSlots = Slots("tile", listOf("note", "task", "timer 10", "timer 30", "desk", "tasks", "today", "widgets", "torch", "find", "event", "reminders"), { store.tiles }, { store.tiles = it; CliTile.refresh(this) })
     private val frontSlots = Slots("front", Front.choices, { store.frontButtons }, { store.frontButtons = it })
 
-    private fun choose(s: Slots, i: Int): Unit = if (floating) goHome(s.word) else say { o ->
+    private fun choose(s: Slots, i: Int): Unit = if (floating) goHome(s.word) else sheet(s.word + i, s.word + "s", { chooseWhich(s) }) { o ->
         o.addView(text("${s.word} ${i + 1}, or type ${s.word} ${i + 1} <${if (s === frontSlots) "" else "any command or "}app>", DIM))
         (s.choices + if (s !== frontSlots) store.routines.keys.sorted() else emptyList()).chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
         if (s === tileSlots) o.addView(row("put it in the pull-down panel") { addTile(i) })
     }
 
-    private fun chooseWhich(s: Slots) = say { o ->
+    private fun chooseWhich(s: Slots): Unit = sheet(s.word, "buttons", { buttonOptions() }) { o ->
         o.addView(text("which button? You can also long press it", DIM))
         s.get().forEachIndexed { i, q -> o.addView(row("${s.word} ${i + 1}", q) { choose(s, i) }) }
     }
@@ -479,10 +479,9 @@ open class MainActivity : Activity() {
 
     // ---- the rest of the phone
 
-    private fun beyond(): Unit = say { o ->
+    private fun beyond(): Unit = sheet("apps", "options", { options() }) { o ->
         val assist = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
         o.addView(row("prompt over any app", if (assist) "on" else "set as assistant") { if (!start(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), quiet = true)) start(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) })
-        o.addView(row("pull-down tiles", store.tiles.joinToString(", ")) { chooseWhich(tileSlots) })
         o.addView(row("live wallpaper", "choose") {
             val i = Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(this, CliWallpaper::class.java))
             if (!start(i, quiet = true)) start(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
@@ -492,7 +491,7 @@ open class MainActivity : Activity() {
     }
 
     /** Which of the launcher's entries other apps show when text is selected or shared. */
-    private fun menus(): Unit = say { o ->
+    private fun menus(): Unit = sheet("menus", "other apps", { beyond() }) { o ->
         for ((title, l) in listOf("when text is selected in an app" to Menus.text, "when something is shared" to Menus.share)) {
             o.addView(text(title, DIM).apply { setPadding(dp(8), dp(6), dp(8), 0) })
             for ((name, label) in l) { val on = Menus.on(this, name); o.addView(row(label, if (on) "shown" else "hidden") { Menus.set(this, name, !on); menus() }) }
@@ -535,12 +534,12 @@ open class MainActivity : Activity() {
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish()
     }
     /** Runs what the floating prompt left for the home screen. It is kept in memory, because other apps can open the home screen too. */
-    private fun passOn() { val q = next ?: return; if (!loaded) return; next = null; main.post { if (!isDestroyed) if (understand(q) is Cmd.Options) { options() } else run(q) } }
+    private fun passOn() { val q = next ?: return; if (!loaded) return; next = null; main.post { if (!isDestroyed) run(q) } }
 
     /** These change or need the home screen itself. A routine goes there whole if any of its commands do. */
     private fun needsHome(c: Cmd): Boolean = when (c) {
-        Cmd.Apps, Cmd.Icons, Cmd.Unhide, Cmd.Setup, Cmd.Options, Cmd.Tasks, Cmd.Widgets, Cmd.Desk -> true
-        is Cmd.Key, is Cmd.Tile, is Cmd.Transparency, is Cmd.Background, is Cmd.Favourite, is Cmd.Move, is Cmd.Hide -> true
+        Cmd.Apps, Cmd.Icons, Cmd.Unhide, Cmd.Setup, Cmd.Tasks, Cmd.Widgets, Cmd.Desk -> true
+        is Cmd.Options, is Cmd.Key, is Cmd.Tile, is Cmd.Transparency, is Cmd.Background, is Cmd.Favourite, is Cmd.Move, is Cmd.Hide -> true
         is Cmd.RunRoutine -> store.routines[c.word].orEmpty().lines().any { understand(it).let { s -> s !is Cmd.RunRoutine && needsHome(s) } }
         else -> false
     }
@@ -552,43 +551,78 @@ open class MainActivity : Activity() {
     private fun toggle(name: String, show: () -> Unit) { stopReply(); if (showing == name) say {} else { if (drawerOpen) showDrawer(false); show(); showing = name } }
     private fun choices(vararg c: Triple<String, Boolean, () -> Unit>) = LinearLayout(this).apply { c.forEach { (t, on, f) -> addView(button(t, on, f), LinearLayout.LayoutParams(0, WRAP, 1f)) } }
 
-    private fun options() {
-        if (floating) { goHome("options"); return }
-        say {
-            val mode = store.background
-            it.addView(text("background", DIM))
-            it.addView(choices(*Background.names.mapIndexed { i, n -> Triple(n, mode == i) { setBackground(i); if (store.background == i) options() } }.toTypedArray()))
-            if (mode != Background.BLACK) {
-                it.addView(text("picture brightness", DIM))
-                it.addView(choices(Triple("darker", false) { store.brightness -= 10; showBackground(); options() }, Triple("${store.brightness}%", false) {}, Triple("lighter", false) { store.brightness += 10; showBackground(); options() }))
-                it.addView(text("box transparency", DIM))
-                it.addView(choices(Triple("less", false) { store.transparency -= 10; showBackground(); options() }, Triple("${store.transparency}%", false) {}, Triple("more", false) { store.transparency += 10; showBackground(); options() }))
-                it.addView(text("sidebar transparency", DIM))
-                it.addView(choices(Triple("less", false) { store.sideTransparency -= 10; showBackground(); options() }, Triple("${store.sideTransparency}%", false) {}, Triple("more", false) { store.sideTransparency += 10; showBackground(); options() }))
-                it.addView(row("change picture") { pickImage() })
-            }
-            it.addView(row("home panel", store.pages.joinToString(", ")) { choosePages() })
-            if ("anki" in store.pages) it.addView(row("deck images", if (store.deckImages) "on" else "off") { store.deckImages = !store.deckImages; anki.refresh(); options() })
-            if ("anki" in store.pages) it.addView(row("deck sounds", if (store.deckSounds) "play by themselves" else "on tap") { store.deckSounds = !store.deckSounds; options() })
-            it.addView(row("bluetooth batteries", if (!store.gear) "off" else if (Gears.allowed(this)) "on" else "tap to allow") { if (store.gear && !Gears.allowed(this)) askGear { options() } else { store.gear = !store.gear; gears.look(); options() } })
-            it.addView(row("notes file", if (store.syncFile.isEmpty()) "off" else store.syncName) { notesFile() })
-            it.addView(row("settings backup", "save or restore") { backupPanel() })
-            it.addView(row("routines", store.routines.keys.sorted().joinToString(", ").ifEmpty { "none" }) { routines() })
-            it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
-            it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
-            it.addView(row("buttons", store.buttons.joinToString(", ")) { chooseWhich(middleSlots) })
-            it.addView(row("front screen", store.frontButtons.joinToString(", ")) { chooseWhich(frontSlots) })
-            it.addView(row("rest of the phone", "tiles, wallpaper...") { beyond() })
-            it.addView(row("app icons", listOf("off", "colour", "green")[store.icons]) { store.icons = (store.icons + 1) % 3; options() })
-            it.addView(row("favourites", "change") { favouritesHelp() })
-            it.addView(row("desk mode", if (deskByHand) "on" else "off") { deskByHand = !deskByHand; showDesk(); options() })
-            it.addView(row("setup", "permissions") { setup() })
-            it.addView(text("version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}", DIM).apply { setPadding(dp(8), dp(6), 0, 0) })
-        }
-        showing = "options"
+    private var up: (() -> Unit)? = null
+    private var page: String? = null
+
+    /** One page of the options. Its first row, and the back gesture, go to the page it came from. A page that is drawn again stays where it was scrolled to. */
+    private fun sheet(name: String, from: String, back: () -> Unit, fill: (LinearLayout) -> Unit) {
+        if (floating || gathering) { say(fill); return }
+        val y = if (page == name) outScroll.scrollY else 0
+        say { it.addView(row("< $from") { back() }); fill(it) }
+        page = name; up = back; showing = "options"; outScroll.scrollTo(0, y)
     }
 
-    private fun choosePages(): Unit = say { o ->
+    private fun options(page: String = "") {
+        if (floating) { goHome("options $page".trim()); return }
+        when (page) {
+            "look" -> look(); "home" -> homeOptions(); "panel" -> choosePages(); "buttons" -> buttonOptions(); "front" -> chooseWhich(frontSlots); "tiles" -> chooseWhich(tileSlots)
+            "apps" -> beyond(); "menus" -> menus(); "notes" -> notesFile(); "backup" -> backupPanel(); "routines" -> routines()
+            else -> {
+                say {
+                    it.addView(text("options, version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}", DIM))
+                    if (missing().isNotEmpty()) it.addView(row("setup", "tap to finish") { setup() }.apply { for (i in 0 until childCount) (getChildAt(i) as? TextView)?.setTextColor(WARN) })
+                    it.addView(row("look", Background.names[store.background] + ", icons " + ICONS[store.icons]) { look() })
+                    it.addView(row("home screen", store.pages.joinToString(", ")) { homeOptions() })
+                    it.addView(row("buttons", "home, front screen, tiles") { buttonOptions() })
+                    it.addView(row("other apps", "assistant, menus, wallpaper") { beyond() })
+                    it.addView(row("notes + backup", store.syncName.ifEmpty { "off" }) { saving() })
+                    it.addView(row("routines", store.routines.keys.sorted().joinToString(", ").ifEmpty { "none" }) { routines() })
+                }
+                up = { say {} }; showing = "options"
+            }
+        }
+    }
+
+    private fun look(): Unit = sheet("look", "options", { options() }) {
+        val mode = store.background
+        it.addView(text("background", DIM))
+        it.addView(choices(*Background.names.mapIndexed { i, n -> Triple(n, mode == i) { setBackground(i); if (store.background == i) look() } }.toTypedArray()))
+        if (mode != Background.BLACK) {
+            it.addView(row("change picture") { pickImage() })
+            fun percent(title: String, less: String, more: String, now: Int, set: (Int) -> Unit) {
+                fun by(n: Int) { set(now + n); showBackground(); look() }
+                it.addView(text(title, DIM)); it.addView(choices(Triple(less, false) { by(-10) }, Triple("$now%", false) {}, Triple(more, false) { by(10) }))
+            }
+            percent("picture brightness", "darker", "lighter", store.brightness) { n -> store.brightness = n }
+            percent("box transparency", "less", "more", store.transparency) { n -> store.transparency = n }
+            percent("sidebar transparency", "less", "more", store.sideTransparency) { n -> store.sideTransparency = n }
+        }
+        it.addView(row("app icons", ICONS[store.icons]) { store.icons = (store.icons + 1) % 3; look() })
+    }
+
+    private fun homeOptions(): Unit = sheet("home", "options", { options() }) {
+        it.addView(row("home panel", store.pages.joinToString(", ")) { choosePages() })
+        it.addView(row("favourites", "how to change") { favouritesHelp() })
+        it.addView(row("bluetooth batteries", if (!store.gear) "off" else if (Gears.allowed(this)) "on" else "tap to allow") { if (store.gear && !Gears.allowed(this)) askGear { homeOptions() } else { store.gear = !store.gear; gears.look(); homeOptions() } })
+        if ("anki" in store.pages) {
+            it.addView(row("anki deck", "change") { say {}; store.page = "anki"; pages.refresh(); anki.pick() })
+            it.addView(row("deck images", if (store.deckImages) "on" else "off") { store.deckImages = !store.deckImages; anki.refresh(); homeOptions() })
+            it.addView(row("deck sounds", if (store.deckSounds) "play by themselves" else "on tap") { store.deckSounds = !store.deckSounds; homeOptions() })
+        }
+    }
+
+    private fun buttonOptions(): Unit = sheet("buttons", "options", { options() }) {
+        it.addView(row("home buttons", store.buttons.joinToString(", ")) { chooseWhich(middleSlots) })
+        it.addView(row("front screen", store.frontButtons.joinToString(", ")) { chooseWhich(frontSlots) })
+        it.addView(row("pull-down tiles", store.tiles.joinToString(", ")) { chooseWhich(tileSlots) })
+    }
+
+    private fun saving(): Unit = sheet("saving", "options", { options() }) {
+        it.addView(row("notes file", store.syncName.ifEmpty { "off" }) { notesFile() })
+        it.addView(row("settings backup", "save or restore") { backupPanel() })
+    }
+
+    private fun choosePages(): Unit = sheet("panel", "home screen", { homeOptions() }) { o ->
         o.addView(text("last box on the home screen. With more than one, swipe on the box to change it", DIM))
         val l = store.pages
         Pages.ALL.forEach { n -> o.addView(row("${if (n in l) "[x]" else "[ ]"} $n") {
@@ -597,19 +631,17 @@ open class MainActivity : Activity() {
             if (n !in l) store.page = n
             pages.refresh(); choosePages()
         }) }
-        if ("anki" in l) o.addView(row("anki deck", "change") { say {}; store.page = "anki"; pages.refresh(); anki.pick() })
     }
 
     /** Where the notes are kept besides this phone. The system's own file picker offers the cloud drives that are installed. */
     private fun notesFile() {
-        say { o ->
+        sheet("notes file", "notes + backup", { saving() }) { o ->
             val s = Sync.status(this)
             o.addView(text(s ?: "Keep notes and tasks in a file too, such as in a Filen folder. In the next screen, pick the cloud drive from its menu.", if (store.syncError.isEmpty()) DIM else WARN))
             o.addView(row("new file") { pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "cli-notes.json"), NEW_FILE) })
             o.addView(row("use one I already have") { pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), OLD_FILE) })
             if (s != null) { o.addView(row("check now") { Sync.check(this) }); o.addView(row("stop using it", "keeps both copies") { Sync.forget(this); notesFile() }) }
         }
-        showing = "notes file"
     }
 
     private fun favouritesHelp() = tell("To add: long press an app in the drawer, or type fav <app>.\nTo move or remove: long press it in favourites, or type unfav <app>.")
@@ -816,7 +848,7 @@ open class MainActivity : Activity() {
 
     private fun joined(word: String) = store.routines[word].orEmpty().lines().let { l -> l.joinToString(if (l.any { ',' in it }) "; " else ", ") }
 
-    private fun routines() = say { o ->
+    private fun routines(): Unit = sheet("routines", "options", { options() }) { o ->
         val all = store.routines.toSortedMap()
         o.addView(text(if (all.isEmpty()) "No routines yet. One word can run several commands:\nroutine <word> = <command>, <command>" else "routines", DIM))
         all.keys.forEach { w -> o.addView(row(w, joined(w)) { showRoutine(w) }) }
@@ -840,7 +872,7 @@ open class MainActivity : Activity() {
 
     private fun pick(i: Intent, code: Int) { @Suppress("DEPRECATION") try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), code) } catch (e: Exception) { tell("Could not open the file picker.", WARN) } }
 
-    private fun backupPanel() = say { o ->
+    private fun backupPanel(): Unit = sheet("backup", "notes + backup", { saving() }) { o ->
         o.addView(text("Favourites, folders, aliases, buttons, routines, widgets and the rest of the options. Notes, tasks, reminders and the background picture are not included.", DIM))
         o.addView(row("save to a file") { pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "cli-settings.json"), SAVE_SETTINGS) })
         o.addView(row("restore from a file") { pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), READ_SETTINGS) })
@@ -907,7 +939,7 @@ open class MainActivity : Activity() {
 
     private fun say(fill: (LinearLayout) -> Unit) {
         if (gathering) { fill(out); return }
-        turn++; setupShowing = false; showing = null; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0)
+        turn++; setupShowing = false; showing = null; page = null; up = null; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0)
     }
     fun tell(s: String, colour: Int = FG) = say { it.addView(text(s, colour)) }
 
@@ -928,7 +960,7 @@ open class MainActivity : Activity() {
             Cmd.Notes -> tell(Notebook(store).notes.mapIndexed { i, n -> "${i + 1}. ${n.text}" }.joinToString("\n").ifEmpty { "No notes yet. Type note <text>." })
             Cmd.Setup -> setup()
             Cmd.Version -> tell("CLI Launcher ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}")
-            Cmd.Options -> options()
+            is Cmd.Options -> options(c.page)
             Cmd.Tasks -> openSide(notesSide)
             Cmd.Widgets -> openSide(widgetSide)
             is Cmd.Key -> (if (c.front) frontSlots else middleSlots).let { if (c.command.isEmpty()) chooseWhich(it) else set(it, c.number - 1, c.command) }
@@ -1160,6 +1192,7 @@ open class MainActivity : Activity() {
         /** What to say once the screen has been built again. */
         private var greeting: String? = null
         private const val OLD_FILE = 8
+        private val ICONS = listOf("off", "colour", "green")
         val HELP = """
             <app>                open it
             <app> <shortcut>     such as outlook new
@@ -1199,6 +1232,7 @@ open class MainActivity : Activity() {
             front 1 <command>    the same for the front screen
             tile 1 <command>     the same for the pull-down panel
             options, setup, version
+            options look         straight to one page
         """.trimIndent()
     }
 }

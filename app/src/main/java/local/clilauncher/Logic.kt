@@ -93,7 +93,8 @@ sealed interface Cmd {
     data class Key(val number: Int, val command: String, val front: Boolean) : Cmd
     data class Tile(val number: Int, val command: String) : Cmd
     data class Transparency(val percent: Int, val sides: Boolean) : Cmd
-    data object Options : Cmd
+    /** [page] is one of [PAGES], or empty for the list of them. */
+    data class Options(val page: String = "") : Cmd
     data object Reminders : Cmd
     data class Agenda(val tomorrow: Boolean) : Cmd
     data class Say(val text: String) : Cmd
@@ -136,6 +137,13 @@ sealed interface Cmd {
         const val EVENT = "event fri 2pm <what>, event 12 jan 9am-11am <what>, or event tomorrow <what> for the whole day"
         const val REMIND = "remind 3pm <what>, remind tomorrow 9am <what>, or remind 20m <what>"
 
+        /** The pages of the options, each with the words that lead to it. */
+        val PAGES = mapOf(
+            "look" to listOf("look", "background", "picture", "transparency", "icons", "app icons"), "home" to listOf("home", "home screen", "bluetooth", "favourites"),
+            "panel" to listOf("panel", "home panel", "anki"), "buttons" to listOf("buttons", "button"), "front" to listOf("front", "front screen"), "tiles" to listOf("tiles", "tile"),
+            "apps" to listOf("apps", "other apps", "assistant", "wallpaper", "screen saver"), "menus" to listOf("menus", "menu", "share"),
+            "notes" to listOf("notes", "notes file", "notes + backup"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"))
+
         fun parse(raw: String): Cmd {
             val q = raw.trim()
             val word = q.substringBefore(' ').lowercase()
@@ -160,9 +168,9 @@ sealed interface Cmd {
                 "tile" -> return Tile(0, "")
                 "task" -> return Usage("task <text>, or tasks to see them")
                 "transparency" -> return Usage(CLEAR)
-                "options" -> return Options
+                "options" -> return Options()
                 "play", "pause", "next", "prev" -> return Media(word)
-                "background" -> return Options
+                "background" -> return Options("look")
                 "today" -> return Agenda(false)
                 "tomorrow" -> return Agenda(true)
                 "reminders" -> return Reminders
@@ -188,6 +196,7 @@ sealed interface Cmd {
                     if (!rest.startsWith("del ")) return Note(rest)
                     return rest.substring(4).trim().toIntOrNull()?.let { NoteDelete(it) } ?: Note(rest)
                 }
+                "options" -> return PAGES.entries.firstOrNull { rest.lowercase() in it.value }?.let { Options(it.key) } ?: Usage("options, then " + PAGES.keys.joinToString(", "))
                 "task" -> return NewTask(rest)
                 "open" -> return Open(rest)
                 "event" -> return Event(rest)
