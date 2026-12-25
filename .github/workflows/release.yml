@@ -28,7 +28,7 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: Test
-        run: ./gradlew testFullDebugUnitTest
+        run: ./gradlew testFullDebugUnitTest -ProbolectricRepo=https://maven-central.storage-download.googleapis.com/maven2
       - name: Build and sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
