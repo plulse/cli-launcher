@@ -1,3 +1,6 @@
+## 1.11.0 (build 18), 2026-12-25
+Share to CLI units and CLI event, and choose which CLI entries show in the text and share menus
+
 ## 1.10.0 (build 17), 2026-12-25
 Prompt over any app as the digital assistant, four pull-down tiles, CLI in the text and share menus, live wallpaper and screen saver
 
