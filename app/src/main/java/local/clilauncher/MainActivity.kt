@@ -85,6 +85,7 @@ class MainActivity : Activity() {
     private lateinit var outScroll: ScrollView
     private lateinit var hits: LinearLayout
     private lateinit var prompt: EditText
+    private lateinit var wipe: TextView
     private lateinit var appsButton: TextView
     private lateinit var middle: List<TextView>
     private val main = Handler(Looper.getMainLooper())
@@ -273,9 +274,14 @@ class MainActivity : Activity() {
                 .forEachIndexed { i, k -> addView(k, LinearLayout.LayoutParams(0, dp(44), if (i == 0) 5f else 7f).apply { if (i > 0) marginStart = dp(6) }) }
         }
         nameButtons()
+        // Clears what was typed. The keyboard stays for another try, unless the button is held.
+        wipe = button("x") { prompt.setText("") }.apply {
+            contentDescription = "clear"; visibility = View.GONE; minWidth = dp(48); minHeight = dp(48)
+            setOnLongClickListener { prompt.setText(""); hideKeyboard(); true }
+        }
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text("> ")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f))
+            addView(text("> ")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(wipe)
         }
         lower = column().apply { setPadding(dp(6), 0, dp(6), dp(6)); addView(line()); addView(outScroll); addView(hits); addView(line()); addView(line); addView(keys) }
         val all = column().apply {
@@ -623,6 +629,7 @@ class MainActivity : Activity() {
     // ---- prompt
 
     private fun typed(s: String) {
+        wipe.visibility = if (s.isEmpty()) View.GONE else View.VISIBLE
         if (drawerOpen) { drawer.query = s; drawer.refresh(); return }
         hits.removeAllViews()
         if (s.isBlank()) return

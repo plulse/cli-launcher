@@ -349,4 +349,19 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         shadowOf(buds).setConnected(false); changed(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED); soon("back to the phone") { phoneShown() }
         shadowOf(buds).setConnected(true); b.setEnabled(false); changed(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED); assertTrue(phoneShown())
     }
+
+    @Test fun inputLineCanBeCleared() {
+        assertEquals("nothing to clear", null, find("x")); val tall = prompt.height
+        prompt.requestFocus(); prompt.setText("spot"); settle(); shot("clear-line"); assertTrue("spotify is offered: ${texts()}", texts().count { it == "spotify" } == 2)
+        assertEquals("the line does not jump", tall, prompt.height); assertTrue(find("x")!!.let { it.width >= a.dp(48) && it.height >= a.dp(48) })
+        tap("x"); assertEquals("", prompt.text.toString()); assertEquals(null, find("x")); assertEquals("the matches go too", 1, texts().count { it == "spotify" }); assertTrue("ready for another try", prompt.isFocused)
+        val keyboard = a.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        shadowOf(a).setCurrentFocus(prompt) // the test library does not work this out for itself
+        prompt.requestFocus(); keyboard.showSoftInput(prompt, 0); prompt.setText("map"); settle(); assertTrue(shadowOf(keyboard).isSoftInputVisible)
+        find("x")!!.performLongClick(); settle(); assertEquals("", prompt.text.toString()); assertFalse("the keyboard closes", shadowOf(keyboard).isSoftInputVisible); assertFalse(prompt.isFocused)
+        // The favourites stay behind the drawer, so only the drawer's own list is looked at.
+        val drawer = MainActivity::class.java.getDeclaredField("drawer").apply { isAccessible = true }.get(a) as android.view.View
+        a.showDrawer(true); prompt.setText("tea"); settle(); assertEquals(listOf(true, false), listOf("teams", "maps").map { it in texts(drawer) })
+        tap("x"); assertTrue("the drawer stays, showing everything", a.drawerOpen && "maps" in texts(drawer))
+    }
 }
