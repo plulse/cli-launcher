@@ -1,3 +1,6 @@
+## 1.9.0 (build 16), 2026-12-25
+Routines run several commands from one word. Reply to messages from the notifications box. Save and restore settings as a file. Type event fri 2pm <what> to fill in a calendar event. An x clears the input line. Bluetooth batteries at 20% or below are yellow.
+
 ## 1.8.0 (build 15), 2026-12-24
 The battery box shows the batteries of connected Bluetooth devices in place of the phone's. Tap the box once to allow it.
 
