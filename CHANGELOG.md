@@ -1,3 +1,6 @@
+## 1.12.0 (build 19), 2026-12-25
+Options sorted into six pages, back goes up one level, and options <page> goes straight to one
+
 ## 1.11.0 (build 18), 2026-12-25
 Share to CLI units and CLI event, and choose which CLI entries show in the text and share menus
 
