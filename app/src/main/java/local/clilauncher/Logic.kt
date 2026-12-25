@@ -114,6 +114,13 @@ sealed interface Cmd {
     data class Alias(val word: String, val app: String) : Cmd
     data class Unalias(val word: String) : Cmd
     data class Move(val app: String, val folder: String) : Cmd
+    data object Routines : Cmd
+    data class NewRoutine(val word: String, val steps: List<String>) : Cmd
+    data class ShowRoutine(val word: String) : Cmd
+    data class DeleteRoutine(val word: String) : Cmd
+    /** Never read from what was typed. The screen turns a routine's own word into this. */
+    data class RunRoutine(val word: String) : Cmd
+    data class Event(val what: String) : Cmd
     data class Hide(val app: String) : Cmd
     data class Sum(val answer: String?) : Cmd
     data class Usage(val text: String) : Cmd
@@ -124,6 +131,8 @@ sealed interface Cmd {
         const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like"
         const val CLEAR = "transparency 0 to 100, or transparency sidebars 0 to 100"
         const val ALARM = "alarm 6:30, or alarm 6pm"
+        const val ROUTINE = "routine <word> = <command>, <command>. Use ; between them if one has a comma in it"
+        const val EVENT = "event fri 2pm <what>, event 12 jan 9am-11am <what>, or event tomorrow <what> for the whole day"
         const val REMIND = "remind 3pm <what>, remind tomorrow 9am <what>, or remind 20m <what>"
 
         fun parse(raw: String): Cmd {
@@ -142,6 +151,9 @@ sealed interface Cmd {
                 "version" -> return Version
                 "desk" -> return Desk
                 "tasks" -> return Tasks
+                "routines" -> return Routines
+                "routine" -> return Usage(ROUTINE)
+                "event" -> return Usage(EVENT)
                 "widgets" -> return Widgets
                 "button", "front" -> return Key(0, "", word == "front")
                 "task" -> return Usage("task <text>, or tasks to see them")
@@ -175,6 +187,17 @@ sealed interface Cmd {
                     return rest.substring(4).trim().toIntOrNull()?.let { NoteDelete(it) } ?: Note(rest)
                 }
                 "task" -> return NewTask(rest)
+                "open" -> return Open(rest)
+                "event" -> return Event(rest)
+                "routine" -> {
+                    if ('=' in rest) {
+                        val name = rest.substringBefore('=').trim().lowercase(); val all = rest.substringAfter('=')
+                        val steps = all.split(if (';' in all) ';' else ',').map { it.trim() }.filter { it.isNotEmpty() }
+                        return if (name.isEmpty() || ' ' in name || name == "del" || steps.isEmpty()) Usage(ROUTINE) else NewRoutine(name, steps)
+                    }
+                    if (rest.startsWith("del ", true)) return DeleteRoutine(rest.substring(4).trim().lowercase())
+                    return if (' ' in rest) Usage(ROUTINE) else ShowRoutine(rest.lowercase())
+                }
                 "button", "front" -> {
                     val most = if (word == "front") 4 else 3
                     val n = rest.substringBefore(' ').toIntOrNull()

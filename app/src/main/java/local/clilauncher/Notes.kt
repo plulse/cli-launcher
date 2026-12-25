@@ -3,14 +3,17 @@ package local.clilauncher
 import android.app.ActivityOptions
 import android.app.Notification
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
-class Note(val key: String, val pkg: String, val user: UserHandle, val title: String, val time: Long, val open: PendingIntent?)
+class Note(val key: String, val pkg: String, val user: UserHandle, val title: String, val time: Long, val open: PendingIntent?, val text: String = "", val reply: Notification.Action? = null)
 class NoteGroup(val pkg: String, val user: UserHandle, val items: List<Note>)
 
 /** The current notifications, shared between the listener, the home screen and the widget. */
@@ -36,6 +39,26 @@ object NoteFeed {
     }
 
     fun dismiss(items: List<Note>) { runCatching { service?.cancelNotifications(items.map { it.key }.toTypedArray()) } }
+}
+
+/** Answers a message through the app that sent the notification. The app does the sending. */
+object Reply {
+    private fun box(a: Notification.Action) = a.remoteInputs?.firstOrNull { it.allowFreeFormInput }
+
+    /** The notification's own reply button. Some apps only offer it to watches. */
+    fun action(n: Notification): Notification.Action? {
+        val all = (n.actions?.toList().orEmpty() + Notification.WearableExtender(n).actions).filter { it.actionIntent != null && box(it) != null }
+        return all.firstOrNull { it.semanticAction == Notification.Action.SEMANTIC_ACTION_REPLY } ?: all.firstOrNull()
+    }
+
+    /** False if the app no longer takes the answer, such as when the message has been deleted. */
+    fun send(c: Context, a: Notification.Action, text: String): Boolean = try {
+        val b = box(a)!!; val i = Intent()
+        RemoteInput.addResultsToIntent(a.remoteInputs, i, Bundle().apply { putCharSequence(b.resultKey, text) })
+        RemoteInput.setResultsSource(i, RemoteInput.SOURCE_FREE_FORM_INPUT)
+        val o = ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+        a.actionIntent.send(c, 0, i, null, null, null, o.toBundle()); true
+    } catch (e: PendingIntent.CanceledException) { false }
 }
 
 class NoteListener : NotificationListenerService() {
@@ -64,7 +87,7 @@ class NoteListener : NotificationListenerService() {
             return wanted.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 || it.groupKey !in grouped }.map {
                 val x = it.notification.extras
                 val t = (x.getCharSequence(Notification.EXTRA_TITLE) ?: x.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString().trim()
-                Note(it.key, it.packageName, it.user, t, it.postTime, it.notification.contentIntent)
+                Note(it.key, it.packageName, it.user, t, it.postTime, it.notification.contentIntent, (x.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString().trim(), Reply.action(it.notification))
             }
         }
     }

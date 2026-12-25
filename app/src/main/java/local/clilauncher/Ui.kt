@@ -89,9 +89,10 @@ open class Panel(c: Context, title: String) : LinearLayout(c) {
 
 class Bar(c: Context) : View(c) {
     var part = 0f; set(v) { field = v; invalidate() }
+    var colour = FG; set(v) { field = v; invalidate() }
     private val p = Paint()
     override fun onDraw(g: Canvas) {
         p.color = DARK; g.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
-        p.color = FG; g.drawRect(0f, 0f, width * part, height.toFloat(), p)
+        p.color = colour; g.drawRect(0f, 0f, width * part, height.toFloat(), p)
     }
 }

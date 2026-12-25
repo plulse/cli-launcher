@@ -24,6 +24,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.UserHandle
 import android.provider.AlarmClock
+import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import android.provider.Settings
@@ -86,6 +87,7 @@ class MainActivity : Activity() {
     private lateinit var hits: LinearLayout
     private lateinit var prompt: EditText
     private lateinit var wipe: TextView
+    private lateinit var mark: TextView
     private lateinit var appsButton: TextView
     private lateinit var middle: List<TextView>
     private val main = Handler(Looper.getMainLooper())
@@ -200,9 +202,9 @@ class MainActivity : Activity() {
     }
 
     /** The home button was pressed while already home. */
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.hasCategory(Intent.CATEGORY_HOME)) { prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.hasCategory(Intent.CATEGORY_HOME)) { stopReply(); prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
 
-    private fun back() { if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else prompt.setText("") ; hideKeyboard() }
+    private fun back() { if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else { stopReply(); prompt.setText("") }; hideKeyboard() }
 
     private fun reload(first: Boolean = false) {
         thread {
@@ -212,7 +214,8 @@ class MainActivity : Activity() {
                 apps.use(list); apps.forgetIcons()
                 if (store.firstRun) store.favourites = apps.firstFavourites()
                 showFavourites(); showNotes(); if (drawerOpen) drawer.refresh()
-                if (first) if (missing().isEmpty()) tell("Type help for commands.", DIM) else setup()
+                val g = greeting; greeting = null
+                if (first && g != null) tell(g) else if (first) if (missing().isEmpty()) tell("Type help for commands.", DIM) else setup()
             }
         }
     }
@@ -257,8 +260,7 @@ class MainActivity : Activity() {
 
         prompt = EditText(this).apply {
             id = R.id.prompt; typeface = hack; setTextColor(FG); setHintTextColor(DIM); hint = "app or command"; textSize = 16f; background = null; minHeight = dp(48)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            inputType = COMMAND; imeOptions = EditorInfo.IME_ACTION_GO or QUIET
             setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) enter(); true }
             setOnKeyListener { _, k, e -> k == KeyEvent.KEYCODE_DPAD_UP && e.action == KeyEvent.ACTION_DOWN && at > 0 && run { setText(history[--at]); setSelection(length()); true } }
             addTextChangedListener(object : TextWatcher {
@@ -267,7 +269,7 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence, a: Int, b: Int, c: Int) {}
             })
         }
-        appsButton = key("apps") { prompt.setText(""); showDrawer(!drawerOpen) }
+        appsButton = key("apps") { stopReply(); prompt.setText(""); showDrawer(!drawerOpen) }
         middle = store.buttons.indices.map { i -> key("") { press(i) }.apply { ellipsize = android.text.TextUtils.TruncateAt.END; setOnLongClickListener { choose(middleSlots, i); true } } }
         val keys = LinearLayout(this).apply {
             (listOf(appsButton) + middle + key("options") { toggle("options") { options() } })
@@ -275,13 +277,13 @@ class MainActivity : Activity() {
         }
         nameButtons()
         // Clears what was typed. The keyboard stays for another try, unless the button is held.
-        wipe = button("x") { prompt.setText("") }.apply {
+        wipe = button("x") { if (prompt.text.isEmpty()) stopReply() else prompt.setText("") }.apply {
             contentDescription = "clear"; visibility = View.GONE; minWidth = dp(48); minHeight = dp(48)
-            setOnLongClickListener { prompt.setText(""); hideKeyboard(); true }
+            setOnLongClickListener { stopReply(); prompt.setText(""); hideKeyboard(); true }
         }
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            addView(text("> ")); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(wipe)
+            mark = text("> "); addView(mark); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(wipe)
         }
         lower = column().apply { setPadding(dp(6), 0, dp(6), dp(6)); addView(line()); addView(outScroll); addView(hits); addView(line()); addView(line); addView(keys) }
         val all = column().apply {
@@ -388,6 +390,8 @@ class MainActivity : Activity() {
         super.onActivityResult(code, result, i)
         if (code == 4 && result == RESULT_OK) i?.data?.let { useImage(it) }
         if ((code == NEW_FILE || code == OLD_FILE) && result == RESULT_OK) i?.data?.let { if (runCatching { Sync.use(this, it) }.isSuccess) notesFile() else tell("That app does not let its files be kept open. Try another place.", WARN) }
+        if (code == SAVE_SETTINGS && result == RESULT_OK) i?.data?.let { saveSettings(it) }
+        if (code == READ_SETTINGS && result == RESULT_OK) i?.data?.let { readSettings(it) }
         if (code == WidgetSide.BIND || code == WidgetSide.SET_UP) widgetSide.result(code, result)
     }
 
@@ -410,6 +414,7 @@ class MainActivity : Activity() {
     /** A command that needs more typing goes into the prompt. Anything else runs straight away. */
     private fun press(i: Int) {
         val q = store.buttons[i]
+        stopReply()
         if (q == "timer") { toggle(q) { timers() }; return }
         if (drawerOpen) showDrawer(false)
         if (showing == q) { say {}; return }
@@ -424,7 +429,7 @@ class MainActivity : Activity() {
 
     private fun choose(s: Slots, i: Int) = say { o ->
         o.addView(text("${s.word} ${i + 1}, or type ${s.word} ${i + 1} <${if (s === frontSlots) "" else "any command or "}app>", DIM))
-        s.choices.chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
+        (s.choices + if (s === middleSlots) store.routines.keys.sorted() else emptyList()).chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
     }
 
     private fun chooseWhich(s: Slots) = say { o ->
@@ -435,6 +440,7 @@ class MainActivity : Activity() {
     private fun set(s: Slots, i: Int, q: String) {
         if (s === frontSlots) {
             val c = understand(q)
+            if (c is Cmd.RunRoutine) { tell("Routines only work on the main screen.", WARN); return }
             if (!Front.works(c)) { tell("$q won't work there, because the front screen has no keyboard. Try ${Front.choices.joinToString(", ")} or an app.", WARN); return }
             if (c is Cmd.Open && apps.find(q).isEmpty()) { tell("Not found: $q", WARN); return }
         }
@@ -443,7 +449,7 @@ class MainActivity : Activity() {
 
     // ---- button panels
 
-    private fun toggle(name: String, show: () -> Unit) { if (showing == name) say {} else { if (drawerOpen) showDrawer(false); show(); showing = name } }
+    private fun toggle(name: String, show: () -> Unit) { stopReply(); if (showing == name) say {} else { if (drawerOpen) showDrawer(false); show(); showing = name } }
     private fun choices(vararg c: Triple<String, Boolean, () -> Unit>) = LinearLayout(this).apply { c.forEach { (t, on, f) -> addView(button(t, on, f), LinearLayout.LayoutParams(0, WRAP, 1f)) } }
 
     private fun options() {
@@ -465,6 +471,8 @@ class MainActivity : Activity() {
             if ("anki" in store.pages) it.addView(row("deck sounds", if (store.deckSounds) "play by themselves" else "on tap") { store.deckSounds = !store.deckSounds; options() })
             it.addView(row("bluetooth batteries", if (!store.gear) "off" else if (Gears.allowed(this)) "on" else "tap to allow") { if (store.gear && !Gears.allowed(this)) askGear { options() } else { store.gear = !store.gear; gears.look(); options() } })
             it.addView(row("notes file", if (store.syncFile.isEmpty()) "off" else store.syncName) { notesFile() })
+            it.addView(row("settings backup", "save or restore") { backupPanel() })
+            it.addView(row("routines", store.routines.keys.sorted().joinToString(", ").ifEmpty { "none" }) { routines() })
             it.addView(row("notes and tasks", "swipe right") { openSide(notesSide) })
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
             it.addView(row("buttons", store.buttons.joinToString(", ")) { chooseWhich(middleSlots) })
@@ -495,7 +503,6 @@ class MainActivity : Activity() {
         say { o ->
             val s = Sync.status(this)
             o.addView(text(s ?: "Keep notes and tasks in a file too, such as in a Filen folder. In the next screen, pick the cloud drive from its menu.", if (store.syncError.isEmpty()) DIM else WARN))
-            fun pick(i: Intent, code: Int) { @Suppress("DEPRECATION") try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), code) } catch (e: Exception) { tell("Could not open the file picker.", WARN) } }
             o.addView(row("new file") { pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "cli-notes.json"), NEW_FILE) })
             o.addView(row("use one I already have") { pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), OLD_FILE) })
             if (s != null) { o.addView(row("check now") { Sync.check(this) }); o.addView(row("stop using it", "keeps both copies") { Sync.forget(this); notesFile() }) }
@@ -555,7 +562,7 @@ class MainActivity : Activity() {
 
     fun showDrawer(on: Boolean) {
         if (on == drawerOpen) return
-        if (on) { drawer.reset(); drawer.refresh(); hits.removeAllViews(); if (showing != null) say {} }
+        if (on) { stopReply(); drawer.reset(); drawer.refresh(); hits.removeAllViews(); if (showing != null) say {} }
         drawer.visibility = if (on) View.VISIBLE else View.GONE
         sides.ready = !on
         showDesk()
@@ -591,9 +598,9 @@ class MainActivity : Activity() {
     private fun gear(g: Gear) = column().apply {
         addView(LinearLayout(context).apply {
             addView(text(g.name).apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
-            addView(text("${g.level}%").apply { setPadding(dp(8), 0, 0, 0) })
+            addView(text("${g.level}%", if (g.level <= LOW) WARN else FG).apply { setPadding(dp(8), 0, 0, 0) })
         })
-        addView(Bar(context).apply { part = g.level / 100f }, barSize())
+        addView(Bar(context).apply { part = g.level / 100f; if (g.level <= LOW) colour = WARN }, barSize())
     }
     private fun askGear(then: () -> Unit = {}) = ask(Manifest.permission.BLUETOOTH_CONNECT, "nearby devices, to read their batteries") { gears.look(); then() }
 
@@ -621,23 +628,165 @@ class MainActivity : Activity() {
             fun line() = row(name + if (n.items.size > 1) " ${n.items.size}" else "", n.items[0].title.replace('\n', ' ')) {
                 if (!NoteFeed.open(this, n)) apps.byPackage(n.pkg, n.user)?.let { open(it) }
             }.apply { setOnLongClickListener { NoteFeed.dismiss(n.items); true } }
-            notes.addView(line()); if (i < 3) deskNotes.addView(line())
+            // The row still opens the app. The button beside it answers from here.
+            val asks = n.items.filter { it.reply != null }
+            notes.addView(if (asks.isEmpty()) line() else LinearLayout(this).apply {
+                addView(line(), LinearLayout.LayoutParams(0, WRAP, 1f)); addView(button("reply") { chooseReply(name, asks) }.apply { setTextColor(DIM) })
+            }); if (i < 3) deskNotes.addView(line())
         }
         if (g.size > 5) notes.addView(text("and ${g.size - 5} more", DIM))
+    }
+
+    // ---- answering a message
+
+    /** The message being answered. While it is set, what is typed goes to that person and is never read as a command. */
+    private var replying: Note? = null
+
+    private fun chooseReply(app: String, l: List<Note>) {
+        if (l.size == 1) { reply(app, l[0]); return }
+        say { o -> o.addView(text("reply to which?", DIM)); l.take(5).forEach { n -> o.addView(row(n.title.replace('\n', ' '), n.text.replace('\n', ' ')) { reply(app, n) }) } }
+    }
+
+    private fun reply(app: String, n: Note) {
+        showDrawer(false); stopReply()
+        say { o -> o.addView(text("${n.title.ifEmpty { app }}, in $app", DIM)); if (n.text.isNotEmpty()) o.addView(text(n.text)) }
+        replying = n; prompt.setText("")
+        mark.text = "reply> "; mark.setTextColor(WARN); prompt.hint = "message"
+        prompt.imeOptions = EditorInfo.IME_ACTION_SEND or QUIET
+        prompt.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT
+        wipe.visibility = View.VISIBLE; showKeyboard(prompt)
+    }
+
+    /** Goes back to commands. An unsent answer is thrown away, so that it can't be run as one. */
+    private fun stopReply() {
+        if (replying == null) return
+        replying = null; prompt.setText("")
+        mark.text = "> "; mark.setTextColor(FG); prompt.hint = "app or command"
+        prompt.imeOptions = EditorInfo.IME_ACTION_GO or QUIET; prompt.inputType = COMMAND
+        wipe.visibility = View.GONE
+    }
+
+    private fun sendReply(n: Note, words: String) {
+        val app = apps.byPackage(n.pkg, n.user)?.label ?: CoverWidget.label(this, n.pkg)
+        if (!Reply.send(this, n.reply!!, words)) { tell("$app no longer takes that reply. Open it to answer there.", WARN); return }
+        stopReply(); hideKeyboard()
+        say { o -> o.addView(text("passed to $app for ${n.title.ifEmpty { "sending" }}", DIM)); o.addView(text(words)) }
+    }
+
+    // ---- routines: one word that runs several commands
+
+    private val steps = ArrayDeque<String>()
+    /** Answers are added below each other instead of replacing the last. */
+    private var gathering = false
+    /** Goes up each time the answers start afresh, so that a late one knows whether its routine is still showing. */
+    private var turn = 0
+    /** Android is asking for a permission, and can only ask for one at a time. */
+    private var asking = false
+
+    private fun gather(f: () -> Unit) { val was = gathering; gathering = true; try { f() } finally { gathering = was } }
+    /** For answers that come later: the same place they would have gone now. */
+    private fun place(): (() -> Unit) -> Unit { val was = gathering; val t = turn; return { f -> if (was && t == turn) gather(f) else f() } }
+
+    private fun runRoutine(word: String) {
+        val l = store.routines[word]?.lines() ?: return
+        tell(word, DIM); steps.clear(); steps += l; nextStep()
+    }
+
+    private fun nextStep() { while (steps.isNotEmpty() && !asking) { val q = steps.removeFirst(); gather { if (understand(q) is Cmd.RunRoutine) tell("$q is a routine, so it was left out.", WARN) else run(q) } } }
+
+    /** Checks each command now, while the user can still fix it. */
+    private fun newRoutine(word: String, l: List<String>) {
+        if (Cmd.parse(word) !is Cmd.Open || apps.all.any { it.label == word }) { tell("$word already does something. Pick another word.", WARN); return }
+        for (q in l) {
+            val c = understand(q)
+            val wrong = when {
+                q.lowercase() == word || c is Cmd.RunRoutine || c is Cmd.NewRoutine || c is Cmd.DeleteRoutine || c is Cmd.ShowRoutine -> "A routine can't use another routine: $q"
+                c is Cmd.Usage -> "$q needs more. Use: ${c.text}"
+                c is Cmd.Open && apps.find(c.query).isEmpty() && apps.findShortcut(c.query) == null -> "Not found: $q. If a command has a comma in it, put ; between the commands."
+                else -> null
+            }
+            if (wrong != null) { tell(wrong, WARN); return }
+        }
+        store.routines = store.routines + (word to l.joinToString("\n")); tell("$word runs: ${l.joinToString(", ")}")
+    }
+
+    private fun joined(word: String) = store.routines[word].orEmpty().lines().let { l -> l.joinToString(if (l.any { ',' in it }) "; " else ", ") }
+
+    private fun routines() = say { o ->
+        val all = store.routines.toSortedMap()
+        o.addView(text(if (all.isEmpty()) "No routines yet. One word can run several commands:\nroutine <word> = <command>, <command>" else "routines", DIM))
+        all.keys.forEach { w -> o.addView(row(w, joined(w)) { showRoutine(w) }) }
+        o.addView(row("new routine") { fill("routine ") })
+    }
+
+    private fun showRoutine(w: String) {
+        if (w !in store.routines) { tell("There is no routine $w. Use: ${Cmd.ROUTINE}", WARN); return }
+        say { o ->
+            o.addView(text(w, DIM)); store.routines.getValue(w).lines().forEach { o.addView(text(it)) }
+            o.addView(choices(Triple("run", false) { run(w) }, Triple("change", false) { fill("routine $w = ${joined(w)}") }, Triple("delete", false) { run("routine del $w") }))
+        }
+    }
+
+    /** Puts a command in the prompt to be finished by the user. */
+    private fun fill(q: String) { stopReply(); showDrawer(false); prompt.setText(q); prompt.setSelection(prompt.length()); showKeyboard(prompt) }
+
+    // ---- settings backup
+
+    private var backup: Backup.Read? = null
+
+    private fun pick(i: Intent, code: Int) { @Suppress("DEPRECATION") try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), code) } catch (e: Exception) { tell("Could not open the file picker.", WARN) } }
+
+    private fun backupPanel() = say { o ->
+        o.addView(text("Favourites, folders, aliases, buttons, routines, widgets and the rest of the options. Notes, tasks, reminders and the background picture are not included.", DIM))
+        o.addView(row("save to a file") { pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "cli-settings.json"), SAVE_SETTINGS) })
+        o.addView(row("restore from a file") { pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), READ_SETTINGS) })
+    }
+
+    private fun saveSettings(to: Uri) {
+        val all = Backup.write(this, store, System.currentTimeMillis())
+        thread {
+            val ok = runCatching { contentResolver.openOutputStream(to, "wt")!!.use { it.write(all.toByteArray()) } }.isSuccess
+            main.post { if (!isDestroyed) if (ok) tell("settings saved") else tell("The settings could not be saved there. Try another place.", WARN) }
+        }
+    }
+
+    private fun readSettings(from: Uri) {
+        thread {
+            val r = runCatching { contentResolver.openInputStream(from)!!.use { it.readNBytes(Backup.BIGGEST + 1) }.takeIf { it.size <= Backup.BIGGEST }?.let { Backup.read(String(it)) } }.getOrNull()
+            main.post {
+                if (isDestroyed) return@post
+                if (r == null) { tell("That is not a settings file this version can read. Nothing was changed.", WARN); return@post }
+                backup = r
+                say { o ->
+                    val at = LocalDateTime.ofInstant(Instant.ofEpochMilli(r.saved), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("d MMM yyyy HH:mm")).lowercase()
+                    o.addView(text("Replace your settings with the ones saved $at by version ${r.from}?"))
+                    o.addView(choices(Triple("replace", false) { restore() }, Triple("cancel", false) { backup = null; tell("Nothing was changed.", DIM) }))
+                }
+            }
+        }
+    }
+
+    /** Everything on the screen depends on the settings, so the screen is built again. */
+    private fun restore() {
+        val gone = Backup.put(this, store, backup ?: return); backup = null
+        greeting = "settings restored" + if (gone.isEmpty()) "" else "\nAndroid needs you to add these widgets again: ${gone.joinToString(", ")}"
+        recreate()
     }
 
     // ---- prompt
 
     private fun typed(s: String) {
-        wipe.visibility = if (s.isEmpty()) View.GONE else View.VISIBLE
+        wipe.visibility = if (s.isEmpty() && replying == null) View.GONE else View.VISIBLE
+        if (replying != null) return
         if (drawerOpen) { drawer.query = s; drawer.refresh(); return }
         hits.removeAllViews()
         if (s.isBlank()) return
         // Only mark an app as what Enter will open when that is true.
-        val opens = understand(s) is Cmd.Open
-        val cut = if (opens) apps.findShortcut(s) else null
+        val c = understand(s); val opens = c is Cmd.Open; val name = (c as? Cmd.Open)?.query ?: s
+        val cut = if (opens) apps.findShortcut(name) else null
+        store.routines.keys.sorted().filter { it.startsWith(s.trim().lowercase()) }.take(2).forEach { w -> val first = c == Cmd.RunRoutine(w); hits.addView(row(w, if (first) "enter" else "routine", first) { finish { run(w) } }) }
         if (cut != null) hits.addView(row(cut.first.label + " " + apps.name(cut.second).lowercase(), "enter", true) { finish { openShortcut(cut.first, cut.second) } })
-        apps.find(s).take(3).forEachIndexed { i, x -> val first = i == 0 && opens && cut == null; hits.addView(row(x.label, if (first) "enter" else "", first) { open(x) }) }
+        apps.find(name).take(3).forEachIndexed { i, x -> val first = i == 0 && opens && cut == null; hits.addView(row(x.label, if (first) "enter" else "", first) { open(x) }) }
     }
 
     private fun finish(then: () -> Unit) { prompt.setText(""); then() }
@@ -645,13 +794,17 @@ class MainActivity : Activity() {
     private fun enter() {
         val q = prompt.text.toString().trim()
         if (q.isEmpty()) return
+        replying?.let { sendReply(it, q); return }
         history += q; at = history.size
         val inDrawer = drawerOpen
         prompt.setText("")
         run(q, inDrawer)
     }
 
-    private fun say(fill: (LinearLayout) -> Unit) { setupShowing = false; showing = null; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0) }
+    private fun say(fill: (LinearLayout) -> Unit) {
+        if (gathering) { fill(out); return }
+        turn++; setupShowing = false; showing = null; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0)
+    }
     fun tell(s: String, colour: Int = FG) = say { it.addView(text(s, colour)) }
 
     /** What the prompt last answered. */
@@ -681,6 +834,12 @@ class MainActivity : Activity() {
             Cmd.Reminders -> reminders()
             is Cmd.Remind -> remind(c.what)
             is Cmd.Alarm -> alarm(c.time)
+            is Cmd.Event -> event(c.what)
+            Cmd.Routines -> routines()
+            is Cmd.ShowRoutine -> showRoutine(c.word)
+            is Cmd.NewRoutine -> newRoutine(c.word, c.steps)
+            is Cmd.DeleteRoutine -> if (c.word in store.routines) { store.routines = store.routines - c.word; tell("deleted routine ${c.word}") } else tell("There is no routine ${c.word}.", WARN)
+            is Cmd.RunRoutine -> runRoutine(c.word)
             is Cmd.Text -> person(c.who, "text ${c.who} ${c.message}") { start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", c.message)) }
             is Cmd.Navigate -> if (!start(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(c.place))), quiet = true)) start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(c.place))))
             is Cmd.Find -> findFile(c.file)
@@ -707,7 +866,7 @@ class MainActivity : Activity() {
     }
 
     /** An app's full name wins over a command, so "find my device" opens the app if there is one called that. */
-    private fun understand(q: String) = Cmd.parse(q).let { c -> if (c !is Cmd.Open && ' ' in q.trim() && apps.all.any { it.label == q.trim().lowercase() }) Cmd.Open(q.trim()) else c }
+    private fun understand(q: String) = if (q.trim().lowercase() in store.routines) Cmd.RunRoutine(q.trim().lowercase()) else Cmd.parse(q).let { c -> if (c !is Cmd.Open && ' ' in q.trim() && apps.all.any { it.label == q.trim().lowercase() }) Cmd.Open(q.trim()) else c }
 
     private fun withApp(q: String, f: (App) -> Unit) { apps.find(q).firstOrNull()?.let(f) ?: tell("Not found: $q. Try help.", WARN) }
     private fun tickNow() { main.removeCallbacks(tick); tick.run() }
@@ -717,7 +876,7 @@ class MainActivity : Activity() {
     private fun start(i: Intent, quiet: Boolean = false): Boolean = try { startActivity(i); true } catch (e: Exception) { if (!quiet) tell("Nothing on this phone can do that.", WARN); false }
     private fun attempt(what: String, f: () -> Unit) = try { f() } catch (e: Exception) { tell("Could not open $what.", WARN) }
 
-    fun open(x: App) { prompt.setText(""); hideKeyboard(); showDrawer(false); tell("opening ${x.label}", DIM); attempt(x.label) { apps.open(x) } }
+    fun open(x: App) { stopReply(); prompt.setText(""); hideKeyboard(); showDrawer(false); tell("opening ${x.label}", DIM); attempt(x.label) { apps.open(x) } }
     fun openShortcut(x: App, s: ShortcutInfo) { hideKeyboard(); showDrawer(false); tell("opening ${x.label} ${apps.name(s).lowercase()}", DIM); attempt(x.label) { apps.open(s) } }
     fun details(x: App) = attempt("app info") { apps.details(x) }
     fun uninstall(x: App) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${x.pkg}")).putExtra(Intent.EXTRA_USER, x.user)) }
@@ -726,12 +885,13 @@ class MainActivity : Activity() {
     private fun torch() = when (Torch.flip(this)) { true -> tell("torch on"); false -> tell("torch off"); null -> tell("The torch is not available right now.", WARN) }
 
     private var without = ""
+    private var answers: (() -> Unit) -> Unit = { it() }
     private fun allowed(p: String, again: String): Boolean {
         if (checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED) return true
         ask(p, if (p == Manifest.permission.READ_CALENDAR) "your calendar" else "contacts. You can still type a number") { run(again) }; return false
     }
     /** Asks for a permission, then goes on, or says it needs [what]. */
-    fun ask(p: String, what: String, then: () -> Unit) { without = what; afterPermission = then; requestPermissions(arrayOf(p), 2) }
+    fun ask(p: String, what: String, then: () -> Unit) { without = what; afterPermission = then; answers = place(); asking = true; requestPermissions(arrayOf(p), 2) }
 
     /** Finds a number and hands it on. The dialler or message app opens filled in, and pressing send or call is left to the user. */
     private fun person(who: String, command: String, use: (String) -> Unit) {
@@ -770,6 +930,19 @@ class MainActivity : Activity() {
         if (start(i)) tell("alarm sent to the clock app for ${"%02d:%02d".format(t.first.hour, t.first.minute)}")
     }
 
+    /** The calendar opens with everything filled in, and saving is left to the user. */
+    private fun event(s: String) {
+        val e = Booking.read(s, LocalDateTime.now())
+        if (e == null) { tell("Use: ${Cmd.EVENT}", WARN); return }
+        fun at(t: LocalDateTime, z: ZoneId) = t.atZone(z).toInstant().toEpochMilli()
+        val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, e.what)
+        // Android keeps whole days in UTC.
+        if (e.end == null) i.putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, at(e.start, java.time.ZoneOffset.UTC))
+        else i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, at(e.start, ZoneId.systemDefault())).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, at(e.end, ZoneId.systemDefault()))
+        val day = e.start.format(DateTimeFormatter.ofPattern("EEE d MMM")).lowercase(); val clock = DateTimeFormatter.ofPattern("HH:mm")
+        if (start(i)) tell("$day, ${if (e.end == null) "all day" else "${e.start.format(clock)} to ${e.end.format(clock)}"}: ${e.what}\nSave it in the calendar.")
+    }
+
     private fun remind(s: String) {
         val t = When.read(s, LocalDateTime.now())
         if (t == null || t.second.isBlank()) { tell("Use: ${Cmd.REMIND}", WARN); return }
@@ -786,7 +959,7 @@ class MainActivity : Activity() {
         l.forEach { r -> o.addView(row(stamp(LocalDateTime.ofInstant(Instant.ofEpochMilli(r.at), ZoneId.systemDefault())) + " " + r.what, "delete") { Reminders.remove(this, r.id); reminders() }) }
     }
 
-    private fun askToNotify() { if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) }
+    private fun askToNotify() { if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !asking) { answers = place(); asking = true; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) } }
 
     private fun findFile(q: String) {
         if (!Environment.isExternalStorageManager(Environment.getExternalStorageDirectory())) {
@@ -797,6 +970,7 @@ class MainActivity : Activity() {
             return
         }
         tell("Looking for $q...", DIM)
+        val here = place()
         thread {
             val base = MediaStore.Files.getContentUri(MediaStore.VOLUME_EXTERNAL)
             val like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
@@ -809,9 +983,7 @@ class MainActivity : Activity() {
             }.isSuccess
             main.post {
                 if (isDestroyed) return@post
-                if (!ok) { tell("Files could not be searched.", WARN); return@post }
-                if (found.isEmpty()) { tell("No file name contains $q.", WARN); return@post }
-                say { o -> found.forEach { (f, type, uri) -> o.addView(row(f.name, f.parentFile?.name.orEmpty()) { start(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }) } }
+                here { if (!ok) tell("Files could not be searched.", WARN) else if (found.isEmpty()) tell("No file name contains $q.", WARN) else say { o -> found.forEach { (f, type, uri) -> o.addView(row(f.name, f.parentFile?.name.orEmpty()) { start(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type ?: "*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) }) } } }
             }
         }
     }
@@ -827,15 +999,14 @@ class MainActivity : Activity() {
 
     private fun kill(x: App) = shell(listOf("am", "force-stop", "--user", x.user.hashCode().toString(), x.pkg), "${x.label} stopped") { details(x) }
 
-    private fun shell(command: List<String>, done: String, otherwise: () -> Unit) = Shell.run(this, command) { r ->
-        if (isDestroyed) return@run
-        when (r) {
+    private fun shell(command: List<String>, done: String, otherwise: () -> Unit) { val here = place(); Shell.run(this, command) { r ->
+        if (!isDestroyed) here { when (r) {
             Shell.OK -> tell(done)
             Shell.NOT_RUNNING -> { otherwise(); tell("Shizuku is not running, so here is the settings page instead.", WARN) }
             Shell.REFUSED -> tell("Allow CLI Launcher in the Shizuku app, then try again.", WARN)
             else -> tell("That did not work: $r", WARN)
-        }
-    }
+        } }
+    } }
 
     /** Asks Shizuku for permission by running a command that does nothing. */
     fun allowShell(then: () -> Unit) = Shell.run(this, listOf("true")) { r ->
@@ -846,8 +1017,12 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, p: Array<out String>, r: IntArray) {
         super.onRequestPermissionsResult(code, p, r)
         val ok = r.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        if (code == 1 && !ok) tell("Without notifications, timers and reminders can't alert you.", WARN)
-        if (code == 2) afterPermission?.let { afterPermission = null; if (ok) it() else tell("That needs permission for $without.", WARN) }
+        if (code == 1 || code == 2) asking = false
+        answers {
+            if (code == 1 && !ok) tell("Without notifications, timers and reminders can't alert you.", WARN)
+            if (code == 2) afterPermission?.let { afterPermission = null; if (ok) it() else tell("That needs permission for $without.", WARN) }
+        }
+        nextStep()
     }
 
     // ---- setup
@@ -873,6 +1048,14 @@ class MainActivity : Activity() {
 
     companion object {
         private const val NEW_FILE = 7
+        private const val SAVE_SETTINGS = 9
+        private const val READ_SETTINGS = 10
+        /** The percentage from which a device's battery is shown as low. */
+        private const val LOW = 20
+        private const val QUIET = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        private const val COMMAND = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        /** What to say once the screen has been built again. */
+        private var greeting: String? = null
         private const val OLD_FILE = 8
         val HELP = """
             <app>                open it
@@ -884,6 +1067,7 @@ class MainActivity : Activity() {
             alarm 6:30
             remind 3pm <what>, reminders
             today, tomorrow
+            event fri 2pm <what>
             note <text>, notes, note del 1
             task <text>, tasks
             widgets
@@ -906,6 +1090,8 @@ class MainActivity : Activity() {
             alias <word> = <app>, unalias <word>
             move <app> <folder>
             hide <app>, unhide
+            routine <word> = <command>, <command>
+            routines, routine del <word>
             button 1 <command>   choose what buttons 1 to 3 do
             front 1 <command>    the same for the front screen
             options, setup, version

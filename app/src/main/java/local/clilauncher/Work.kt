@@ -2,6 +2,9 @@ package local.clilauncher
 
 import java.math.BigDecimal
 import java.math.RoundingMode
+import java.time.DateTimeException
+import java.time.DayOfWeek
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 
@@ -76,4 +79,66 @@ object When {
         val t = now.toLocalDate().atTime(LocalTime.of(hour, min.toIntOrNull() ?: 0))
         return (if (later || !t.isAfter(now)) t.plusDays(1) else t) to rest
     }
+}
+
+/** Reads an appointment such as "fri 2pm site meeting" or "12 jan 9am-11am audit". Days come before months, as in Australia. */
+object Booking {
+    /** [end] is null for the whole day. */
+    class Slot(val start: LocalDateTime, val end: LocalDateTime?, val what: String)
+
+    private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+    private const val MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    private const val YEAR = "(?: (20\\d{2}))?"
+    private fun head(s: String) = Regex("(?:on )?$s(?: (.*))?", RegexOption.IGNORE_CASE)
+    private val word = head("(today|tomorrow)")
+    private val week = head("(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)")
+    private val dayMonth = head("(\\d{1,2})(?:st|nd|rd|th)? $MONTH$YEAR")
+    private val monthDay = head("$MONTH (\\d{1,2})(?:st|nd|rd|th)?$YEAR")
+    private val slashes = head("(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}|\\d{2}))?")
+    private const val CLOCK = "(\\d{1,2})(?:[:.](\\d{2}))? ?(am|pm)?"
+    private val times = Regex("(?:at )?$CLOCK(?: ?(?:-|to|until) ?$CLOCK)?(?: (.*))?", RegexOption.IGNORE_CASE)
+
+    private fun time(h: String, m: String, half: String): LocalTime? {
+        var hour = h.toInt(); val min = m.toIntOrNull() ?: 0
+        if (half.isNotEmpty()) { if (hour !in 1..12) return null; hour = hour % 12 + if (half.lowercase() == "pm") 12 else 0 }
+        return if (hour > 23 || min > 59) null else LocalTime.of(hour, min)
+    }
+
+    /** Null if the day or time can't be read for certain, or nothing says what it is. */
+    fun read(q: String, now: LocalDateTime): Slot? = try {
+        val s = q.trim().replace(Regex("\\s+"), " "); val today = now.toLocalDate()
+        var day: LocalDate? = null; var rest = s; var weekday = false
+        fun on(d: String, m: Int, y: String): LocalDate {
+            if (y.isNotEmpty()) return LocalDate.of(if (y.length == 2) 2000 + y.toInt() else y.toInt(), m, d.toInt())
+            // Without a year it is the next time that date comes round, which for 29 February can be a few years off.
+            return (0..8).firstNotNullOf { n -> runCatching { LocalDate.of(today.year + n, m, d.toInt()) }.getOrNull()?.takeIf { !it.isBefore(today) } }
+        }
+        fun month(w: String) = months.indexOf(w.take(3).lowercase()) + 1
+        word.matchEntire(s)?.let { m -> day = if (m.groupValues[1].lowercase() == "today") today else today.plusDays(1); rest = m.groupValues[2] }
+            ?: week.matchEntire(s)?.let { m ->
+                val d = DayOfWeek.entries.first { it.name.startsWith(m.groupValues[1].take(3).uppercase()) }
+                day = today.plusDays(((d.value - today.dayOfWeek.value + 7) % 7).toLong()); weekday = true; rest = m.groupValues[2]
+            }
+            ?: dayMonth.matchEntire(s)?.let { m -> day = on(m.groupValues[1], month(m.groupValues[2]), m.groupValues[3]); rest = m.groupValues[4] }
+            ?: monthDay.matchEntire(s)?.let { m -> day = on(m.groupValues[2], month(m.groupValues[1]), m.groupValues[3]); rest = m.groupValues[4] }
+            ?: slashes.matchEntire(s)?.let { m -> day = on(m.groupValues[1], m.groupValues[2].toInt(), m.groupValues[3]); rest = m.groupValues[4] }
+        // A number is only a time if it says so: "fri 3 beams to site" is about three beams.
+        val t = times.matchEntire(rest)?.takeIf { m -> m.groupValues[2].isNotEmpty() || m.groupValues[3].isNotEmpty() || m.groupValues[6].isNotEmpty() }
+        if (t == null) {
+            if (day == null || rest.isBlank() || Regex("\\d{1,2}[:.]\\d{2}.*").matches(rest)) null
+            else Slot((if (weekday && day == today) day.plusDays(7) else day).atStartOfDay(), null, rest)
+        } else {
+            val (h1, m1, a1, h2, m2, a2, what) = t.destructured
+            val b = if (h2.isEmpty()) null else time(h2, m2, a2)
+            // In "2-4pm" the start takes the pm from the end, unless that would put it after, as in "11-1pm".
+            val a = if (a1.isEmpty() && a2.isNotEmpty()) time(h1, m1, a2)?.takeIf { b != null && it.isBefore(b) } ?: time(h1, m1, "am") else time(h1, m1, a1)
+            if (a == null || h2.isNotEmpty() && b == null || what.isBlank()) null else {
+                var start = (day ?: today).atTime(a)
+                if (!start.isAfter(now)) { if (day == null) start = start.plusDays(1) else if (weekday) start = start.plusDays(7) }
+                var end = if (b == null) start.plusHours(1) else start.toLocalDate().atTime(b)
+                if (!end.isAfter(start)) end = end.plusDays(1)
+                Slot(start, end, what)
+            }
+        }
+    } catch (e: DateTimeException) { null } catch (e: NoSuchElementException) { null }
 }

@@ -15,6 +15,9 @@ class Store(c: Context) {
     val context: Context = c.applicationContext
     private val p = context.getSharedPreferences("cli", Context.MODE_PRIVATE)
 
+    /** For [Backup] only. */
+    val raw get() = p
+
     private fun list(k: String) = JSONArray(p.getString(k, "[]")).let { a -> List(a.length()) { a.getString(it) } }
     private fun save(k: String, v: Collection<String>) = p.edit().putString(k, JSONArray(v).toString()).apply()
     private fun map(k: String) = JSONObject(p.getString(k, "{}")!!).let { o -> o.keys().asSequence().associateWith { o.getString(it) } }
@@ -77,9 +80,11 @@ class Store(c: Context) {
     var page get() = p.getString("page", "")!!; set(v) = p.edit().putString("page", v).apply()
     /** AnkiDroid's id for the chosen deck, or 0. */
     var deck get() = p.getLong("deck", 0); set(v) = p.edit().putLong("deck", v).apply()
-    /** Whether a card's sounds start by themselves while studying. The play buttons are always there. */
+    /** One word to the commands it runs, one on each line. */
+    var routines get() = map("routines"); set(v) = save("routines", v)
     /** Show connected Bluetooth devices in the battery box, in place of the phone. */
     var gear get() = p.getBoolean("gear", true); set(v) = p.edit().putBoolean("gear", v).apply()
+    /** Whether a card's sounds start by themselves while studying. The play buttons are always there. */
     var deckSounds get() = p.getBoolean("deckSounds", true); set(v) = p.edit().putBoolean("deckSounds", v).apply()
     var deckImages get() = p.getBoolean("deckImages", true); set(v) = p.edit().putBoolean("deckImages", v).apply()
 }
