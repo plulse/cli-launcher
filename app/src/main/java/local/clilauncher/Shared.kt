@@ -2,13 +2,16 @@ package local.clilauncher
 
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.net.Uri
 import android.provider.CalendarContract
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.util.Date
 import java.util.Locale
 
@@ -25,6 +28,16 @@ object Torch {
 }
 
 object Agenda {
+    /** Opens the calendar with a new appointment filled in. Without a day it is only named. */
+    fun create(e: Booking.Slot?, what: String): Intent {
+        val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, what)
+        fun at(t: LocalDateTime, z: ZoneId) = t.atZone(z).toInstant().toEpochMilli()
+        // Android keeps whole days in UTC.
+        if (e != null) if (e.end == null) i.putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, at(e.start, ZoneOffset.UTC))
+        else i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, at(e.start, ZoneId.systemDefault())).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, at(e.end, ZoneId.systemDefault()))
+        return i
+    }
+
     class Event(val time: String, val title: String, val uri: Uri)
 
     /** A day's appointments in order, or null if the calendar can't be read. */

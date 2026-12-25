@@ -64,7 +64,9 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-class MainActivity : Activity() {
+open class MainActivity : Activity() {
+    /** True where only the prompt shows, over another app. What needs the home screen is passed on to it. */
+    protected open val floating get() = false
     private lateinit var store: Store
     lateinit var apps: Apps private set
     private lateinit var drawer: Drawer
@@ -161,6 +163,7 @@ class MainActivity : Activity() {
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { back() }
         apps.watch(changes)
         showBackground()
+        if (floating) { reload(first = true); return }
         Timer.schedule(this); Reminders.schedule(this)
         say { it.addView(text("Loading apps...", DIM)) }
         reload(first = true)
@@ -173,16 +176,18 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        if (floating) return
         // Android can leave the listener unconnected after an update.
         if (NoteFeed.service == null && notesAllowed()) runCatching { NotificationListenerService.requestRebind(ComponentName(this, NoteListener::class.java)) }
         foldWatch.addWindowLayoutInfoListener(this, mainExecutor, foldChanged); music.start(); widgetSide.start()
     }
-    override fun onStop() { super.onStop(); foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop(); widgetSide.stop() }
+    override fun onStop() { super.onStop(); if (floating) { finish(); return }; foldWatch.removeWindowLayoutInfoListener(foldChanged); music.stop(); widgetSide.stop() }
 
-    override fun onDestroy() { apps.unwatch(changes); anki.close(); Shell.forget(); super.onDestroy() }
+    override fun onDestroy() { apps.unwatch(changes); anki.close(); if (!floating) Shell.forget(); super.onDestroy() }
 
     override fun onResume() {
         super.onResume()
+        if (floating) return
         NoteFeed.watchers += notesChanged
         registerReceiver(power, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { showBattery(it) }
         gears.start()
@@ -191,10 +196,12 @@ class MainActivity : Activity() {
         resumed = true; if (pages.page == "anki") anki.back()
         Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (showing == "notes file") notesFile() }; Sync.retry(this)
         if (setupShowing) setup()
+        passOn()
     }
 
     override fun onPause() {
         super.onPause()
+        if (floating) return
         resumed = false; anki.quiet(); Sync.watch = null
         NoteFeed.watchers -= notesChanged
         unregisterReceiver(power); gears.stop()
@@ -202,9 +209,9 @@ class MainActivity : Activity() {
     }
 
     /** The home button was pressed while already home. */
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (i.hasCategory(Intent.CATEGORY_HOME)) { stopReply(); prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (floating) { setIntent(i); stopReply(); prompt.setText(""); say {}; begin(i); return }; if (i.hasCategory(Intent.CATEGORY_HOME)) { stopReply(); prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
 
-    private fun back() { if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else { stopReply(); prompt.setText("") }; hideKeyboard() }
+    private fun back() { if (floating) { if (replying != null) stopReply() else finish(); return }; if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else { stopReply(); prompt.setText("") }; hideKeyboard() }
 
     private fun reload(first: Boolean = false) {
         thread {
@@ -214,7 +221,10 @@ class MainActivity : Activity() {
                 apps.use(list); apps.forgetIcons()
                 if (store.firstRun) store.favourites = apps.firstFavourites()
                 showFavourites(); showNotes(); if (drawerOpen) drawer.refresh()
+                loaded = true
+                if (floating) { if (first) begin(intent); return@post }
                 val g = greeting; greeting = null
+                if (resumed && next != null) { passOn(); return@post }
                 if (first && g != null) tell(g) else if (first) if (missing().isEmpty()) tell("Type help for commands.", DIM) else setup()
             }
         }
@@ -288,7 +298,9 @@ class MainActivity : Activity() {
         lower = column().apply { setPadding(dp(6), 0, dp(6), dp(6)); addView(line()); addView(outScroll); addView(hits); addView(line()); addView(line); addView(keys) }
         val all = column().apply {
             isFocusableInTouchMode = true // stops the prompt taking focus, and the keyboard opening, on its own
-            addView(screens, LinearLayout.LayoutParams(MATCH, 0, 1f)); addView(lower)
+            if (floating) addView(View(context).apply { contentDescription = "close"; setOnClickListener { finish() } }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            else addView(screens, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(lower)
             setOnApplyWindowInsetsListener { v, i ->
                 val s = i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
                 v.setPadding(s.left + dp(8), s.top + dp(8), s.right + dp(8), s.bottom + dp(12))
@@ -298,6 +310,7 @@ class MainActivity : Activity() {
         picture = ImageView(this).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         notesSide = NotesSide(this, store, picture); widgetSide = WidgetSide(this, store, apps, picture)
         sides = Sides(this, all, listOf(notesSide, widgetSide))
+        if (floating) { lower.background = LayerDrawable(arrayOf(android.graphics.drawable.ColorDrawable(Color.BLACK), outline())); return all }
         return FrameLayout(this).apply { setBackgroundColor(Color.BLACK); for (v in listOf(picture, all, sides)) addView(v, FrameLayout.LayoutParams(MATCH, MATCH)) }
     }
 
@@ -361,6 +374,7 @@ class MainActivity : Activity() {
     // ---- background
 
     private fun showBackground() {
+        if (floating) return
         val mode = store.background
         val on = mode != Background.BLACK && Background.exists(this)
         fun black(clear: Int) = Color.argb(255 * (100 - clear) / 100, 0, 0, 0)
@@ -425,11 +439,13 @@ class MainActivity : Activity() {
     /** A row of buttons whose commands can be changed: the middle three here, or the four on the front screen. */
     private inner class Slots(val word: String, val choices: List<String>, val get: () -> List<String>, val set: (List<String>) -> Unit)
     private val middleSlots = Slots("button", listOf("today", "timer", "torch", "tasks", "widgets", "web", "call", "text", "remind", "weight", "find", "desk", "clear", "reminders", "alarm"), { store.buttons }, { store.buttons = it; nameButtons() })
+    private val tileSlots = Slots("tile", listOf("note", "task", "timer 10", "timer 30", "desk", "tasks", "today", "widgets", "torch", "find", "event", "reminders"), { store.tiles }, { store.tiles = it; CliTile.refresh(this) })
     private val frontSlots = Slots("front", Front.choices, { store.frontButtons }, { store.frontButtons = it })
 
-    private fun choose(s: Slots, i: Int) = say { o ->
+    private fun choose(s: Slots, i: Int): Unit = if (floating) goHome(s.word) else say { o ->
         o.addView(text("${s.word} ${i + 1}, or type ${s.word} ${i + 1} <${if (s === frontSlots) "" else "any command or "}app>", DIM))
-        (s.choices + if (s === middleSlots) store.routines.keys.sorted() else emptyList()).chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
+        (s.choices + if (s !== frontSlots) store.routines.keys.sorted() else emptyList()).chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
+        if (s === tileSlots) o.addView(row("put it in the pull-down panel") { addTile(i) })
     }
 
     private fun chooseWhich(s: Slots) = say { o ->
@@ -447,12 +463,77 @@ class MainActivity : Activity() {
         s.set(s.get().mapIndexed { k, o -> if (k == i) q else o }); tell("${s.word} ${i + 1}: $q")
     }
 
+    /** Android asks the user before it adds a tile. */
+    private fun addTile(i: Int) {
+        val c = ComponentName(this, CliTile.all[i])
+        getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(c, store.tiles[i], android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_tile), mainExecutor) { r ->
+            if (isDestroyed) return@requestAddTileService
+            when (r) {
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED -> tell("tile ${i + 1} added: ${store.tiles[i]}")
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> tell("tile ${i + 1} is there already: ${store.tiles[i]}")
+                android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_NOT_ADDED -> tell("tile ${i + 1} was not added", DIM)
+                else -> tell("Pull down the quick settings, tap edit, and drag CLI ${i + 1} into place.", WARN)
+            }
+        }
+    }
+
+    // ---- the rest of the phone
+
+    private fun beyond(): Unit = say { o ->
+        val assist = getSystemService(RoleManager::class.java).isRoleHeld(RoleManager.ROLE_ASSISTANT)
+        o.addView(row("prompt over any app", if (assist) "on" else "set as assistant") { if (!start(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS), quiet = true)) start(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) })
+        o.addView(row("pull-down tiles", store.tiles.joinToString(", ")) { chooseWhich(tileSlots) })
+        o.addView(row("live wallpaper", "choose") {
+            val i = Intent(android.app.WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(android.app.WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(this, CliWallpaper::class.java))
+            if (!start(i, quiet = true)) start(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
+        })
+        o.addView(row("screen saver", "choose") { start(Intent(Settings.ACTION_DREAM_SETTINGS)) })
+        o.addView(text("In other apps, select text for CLI notes, units and events, or share to CLI note or CLI task.", DIM).apply { setPadding(dp(8), dp(6), dp(8), 0) })
+    }
+
+    // ---- the prompt over another app
+
+    private var loaded = false
+
+    /** What to do each time the floating prompt is opened. */
+    protected open fun begin(i: Intent) {}
+
+    /** Waits for typing, or runs [q] straight away. One that needs more typing goes into the prompt. */
+    protected fun ready(q: String, chosen: Boolean) {
+        if (chosen && q.isNotEmpty() && understand(q) !is Cmd.Usage && q !in listOf("web", "call", "note")) { run(q); return }
+        if (q.isNotEmpty()) { prompt.setText("$q "); prompt.setSelection(prompt.length()) }
+        showKeyboard(prompt)
+    }
+
+    protected fun show(l: List<String>) {
+        hideKeyboard()
+        say { o -> o.addView(text("tap one to copy it", DIM)); l.forEach { s -> o.addView(row(s) { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("size", s.substringAfter("= "))); finish() }) } }
+    }
+
+    private fun goHome(q: String) {
+        next = q
+        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish()
+    }
+    /** Runs what the floating prompt left for the home screen. It is kept in memory, because other apps can open the home screen too. */
+    private fun passOn() { val q = next ?: return; if (!loaded) return; next = null; main.post { if (!isDestroyed) if (understand(q) is Cmd.Options) { options() } else run(q) } }
+
+    /** These change or need the home screen itself. A routine goes there whole if any of its commands do. */
+    private fun needsHome(c: Cmd): Boolean = when (c) {
+        Cmd.Apps, Cmd.Icons, Cmd.Unhide, Cmd.Setup, Cmd.Options, Cmd.Tasks, Cmd.Widgets, Cmd.Desk -> true
+        is Cmd.Key, is Cmd.Tile, is Cmd.Transparency, is Cmd.Background, is Cmd.Favourite, is Cmd.Move, is Cmd.Hide -> true
+        is Cmd.RunRoutine -> store.routines[c.word].orEmpty().lines().any { understand(it).let { s -> s !is Cmd.RunRoutine && needsHome(s) } }
+        else -> false
+    }
+    /** Once something else has opened, the floating prompt is in the way. */
+    private fun done() { if (floating && steps.isEmpty()) finish() }
+
     // ---- button panels
 
     private fun toggle(name: String, show: () -> Unit) { stopReply(); if (showing == name) say {} else { if (drawerOpen) showDrawer(false); show(); showing = name } }
     private fun choices(vararg c: Triple<String, Boolean, () -> Unit>) = LinearLayout(this).apply { c.forEach { (t, on, f) -> addView(button(t, on, f), LinearLayout.LayoutParams(0, WRAP, 1f)) } }
 
     private fun options() {
+        if (floating) { goHome("options"); return }
         say {
             val mode = store.background
             it.addView(text("background", DIM))
@@ -477,6 +558,7 @@ class MainActivity : Activity() {
             it.addView(row("widgets", "swipe left") { openSide(widgetSide) })
             it.addView(row("buttons", store.buttons.joinToString(", ")) { chooseWhich(middleSlots) })
             it.addView(row("front screen", store.frontButtons.joinToString(", ")) { chooseWhich(frontSlots) })
+            it.addView(row("rest of the phone", "tiles, wallpaper...") { beyond() })
             it.addView(row("app icons", listOf("off", "colour", "green")[store.icons]) { store.icons = (store.icons + 1) % 3; options() })
             it.addView(row("favourites", "change") { favouritesHelp() })
             it.addView(row("desk mode", if (deskByHand) "on" else "off") { deskByHand = !deskByHand; showDesk(); options() })
@@ -512,7 +594,7 @@ class MainActivity : Activity() {
 
     private fun favouritesHelp() = tell("To add: long press an app in the drawer, or type fav <app>.\nTo move or remove: long press it in favourites, or type unfav <app>.")
 
-    private fun openSide(s: Side) { showDrawer(false); if (showing != null) say {}; sides.show(s) }
+    private fun openSide(s: Side) { if (floating) { goHome(if (s === notesSide) "tasks" else "widgets"); return }; showDrawer(false); if (showing != null) say {}; sides.show(s) }
 
     private fun timers() = say { o ->
         o.addView(choices(*listOf(1, 5, 10, 15, 30).map { m -> Triple("$m", false) { setTimer(m.toDouble()) } }.toTypedArray(), Triple("off", false) { run("timer off") }))
@@ -543,6 +625,7 @@ class MainActivity : Activity() {
 
     /** Swiping up on the home panels brings up the keyboard, ready to type. */
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (floating) return super.dispatchTouchEvent(e)
         // Below the panels is the prompt, where a sideways drag moves the cursor.
         val top = IntArray(2).also { lower.getLocationInWindow(it) }[1]
         if (sides.touch(e, e.y < top) { swipeFrom = -1f; super.dispatchTouchEvent(MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }) }) return true
@@ -562,6 +645,7 @@ class MainActivity : Activity() {
 
     fun showDrawer(on: Boolean) {
         if (on == drawerOpen) return
+        if (floating) { goHome("apps"); return }
         if (on) { stopReply(); drawer.reset(); drawer.refresh(); hits.removeAllViews(); if (showing != null) say {} }
         drawer.visibility = if (on) View.VISIBLE else View.GONE
         sides.ready = !on
@@ -812,6 +896,7 @@ class MainActivity : Activity() {
 
     fun run(q: String, inDrawer: Boolean = false) {
         val c = understand(q)
+        if (floating && !gathering && needsHome(c)) { goHome(q); return }
         if (inDrawer && c !is Cmd.Apps && c !is Cmd.Icons) showDrawer(false)
         when (c) {
             Cmd.Help -> tell(HELP)
@@ -827,6 +912,7 @@ class MainActivity : Activity() {
             Cmd.Tasks -> openSide(notesSide)
             Cmd.Widgets -> openSide(widgetSide)
             is Cmd.Key -> (if (c.front) frontSlots else middleSlots).let { if (c.command.isEmpty()) chooseWhich(it) else set(it, c.number - 1, c.command) }
+            is Cmd.Tile -> if (c.command.isEmpty()) chooseWhich(tileSlots) else set(tileSlots, c.number - 1, c.command)
             is Cmd.NewTask -> { Notebook(store).add(false, c.text); tell("task added: ${c.text}") }
             is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
@@ -873,11 +959,11 @@ class MainActivity : Activity() {
 
     // ---- actions
 
-    private fun start(i: Intent, quiet: Boolean = false): Boolean = try { startActivity(i); true } catch (e: Exception) { if (!quiet) tell("Nothing on this phone can do that.", WARN); false }
+    private fun start(i: Intent, quiet: Boolean = false): Boolean = try { startActivity(i); done(); true } catch (e: Exception) { if (!quiet) tell("Nothing on this phone can do that.", WARN); false }
     private fun attempt(what: String, f: () -> Unit) = try { f() } catch (e: Exception) { tell("Could not open $what.", WARN) }
 
-    fun open(x: App) { stopReply(); prompt.setText(""); hideKeyboard(); showDrawer(false); tell("opening ${x.label}", DIM); attempt(x.label) { apps.open(x) } }
-    fun openShortcut(x: App, s: ShortcutInfo) { hideKeyboard(); showDrawer(false); tell("opening ${x.label} ${apps.name(s).lowercase()}", DIM); attempt(x.label) { apps.open(s) } }
+    fun open(x: App) { stopReply(); prompt.setText(""); hideKeyboard(); showDrawer(false); tell("opening ${x.label}", DIM); attempt(x.label) { apps.open(x); done() } }
+    fun openShortcut(x: App, s: ShortcutInfo) { hideKeyboard(); showDrawer(false); tell("opening ${x.label} ${apps.name(s).lowercase()}", DIM); attempt(x.label) { apps.open(s); done() } }
     fun details(x: App) = attempt("app info") { apps.details(x) }
     fun uninstall(x: App) { start(Intent(Intent.ACTION_DELETE, Uri.parse("package:${x.pkg}")).putExtra(Intent.EXTRA_USER, x.user)) }
     fun hideKeyboard() { currentFocus?.clearFocus(); getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(prompt.windowToken, 0) }
@@ -934,13 +1020,8 @@ class MainActivity : Activity() {
     private fun event(s: String) {
         val e = Booking.read(s, LocalDateTime.now())
         if (e == null) { tell("Use: ${Cmd.EVENT}", WARN); return }
-        fun at(t: LocalDateTime, z: ZoneId) = t.atZone(z).toInstant().toEpochMilli()
-        val i = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI).putExtra(CalendarContract.Events.TITLE, e.what)
-        // Android keeps whole days in UTC.
-        if (e.end == null) i.putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, true).putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, at(e.start, java.time.ZoneOffset.UTC))
-        else i.putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, at(e.start, ZoneId.systemDefault())).putExtra(CalendarContract.EXTRA_EVENT_END_TIME, at(e.end, ZoneId.systemDefault()))
         val day = e.start.format(DateTimeFormatter.ofPattern("EEE d MMM")).lowercase(); val clock = DateTimeFormatter.ofPattern("HH:mm")
-        if (start(i)) tell("$day, ${if (e.end == null) "all day" else "${e.start.format(clock)} to ${e.end.format(clock)}"}: ${e.what}\nSave it in the calendar.")
+        if (start(Agenda.create(e, e.what))) tell("$day, ${if (e.end == null) "all day" else "${e.start.format(clock)} to ${e.end.format(clock)}"}: ${e.what}\nSave it in the calendar.")
     }
 
     private fun remind(s: String) {
@@ -1054,6 +1135,8 @@ class MainActivity : Activity() {
         private const val LOW = 20
         private const val QUIET = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         private const val COMMAND = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        /** A command from the floating prompt for the home screen to run. */
+        private var next: String? = null
         /** What to say once the screen has been built again. */
         private var greeting: String? = null
         private const val OLD_FILE = 8
@@ -1094,6 +1177,7 @@ class MainActivity : Activity() {
             routines, routine del <word>
             button 1 <command>   choose what buttons 1 to 3 do
             front 1 <command>    the same for the front screen
+            tile 1 <command>     the same for the pull-down panel
             options, setup, version
         """.trimIndent()
     }

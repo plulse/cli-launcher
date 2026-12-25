@@ -33,6 +33,16 @@ object Units {
         return tidy((n.toDouble() * from.size + from.zero - to.zero) / to.size) + " " + (same[b] ?: b)
     }
 
+    private val partner = mapOf("mm" to "in", "cm" to "in", "m" to "ft", "km" to "mi", "in" to "mm", "ft" to "m", "yd" to "m", "mi" to "km", "g" to "oz", "kg" to "lb", "t" to "lb", "lb" to "kg", "oz" to "g",
+        "kpa" to "psi", "mpa" to "psi", "bar" to "psi", "psi" to "kpa", "n" to "lbf", "kn" to "lbf", "lbf" to "n", "nm" to "ftlb", "ftlb" to "nm", "ml" to "l", "l" to "gal", "gal" to "l", "kmh" to "mph", "mph" to "kmh", "ms" to "kmh", "c" to "f", "f" to "c")
+    private val measure = Regex("(?<![\\d.])(-?\\d+(?:\\.\\d+)?)\\s*°?([a-z]+(?:/[a-z]+)?|\")(?![a-z\\d])")
+
+    /** Every size in some text, with what it is in the other system: "25.4 mm = 1 in". */
+    fun common(text: String): List<String> = measure.findAll(text.lowercase().replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "")).mapNotNull { m ->
+        val (n, u) = m.destructured; val from = same[u] ?: u
+        partner[from]?.let { "$n $from = ${convert("$n $from $it")}" }
+    }.distinct().take(5).toList()
+
     /** Five significant figures, but never fewer than the whole number. */
     fun tidy(v: Double): String {
         val d = BigDecimal(v)
@@ -102,6 +112,12 @@ object Booking {
         var hour = h.toInt(); val min = m.toIntOrNull() ?: 0
         if (half.isNotEmpty()) { if (hour !in 1..12) return null; hour = hour % 12 + if (half.lowercase() == "pm") 12 else 0 }
         return if (hour > 23 || min > 59) null else LocalTime.of(hour, min)
+    }
+
+    /** The first day or time anywhere in some text, or null. The words around it are left to the caller. */
+    fun within(text: String, now: LocalDateTime): Slot? {
+        val w = text.split(' ')
+        return w.indices.firstNotNullOfOrNull { i -> read(w.subList(i, minOf(i + 8, w.size)).joinToString(" ") { it.trim(',', '.', ';', '(', ')', '?', '!') } + " x", now) }
     }
 
     /** Null if the day or time can't be read for certain, or nothing says what it is. */

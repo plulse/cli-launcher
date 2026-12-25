@@ -91,6 +91,7 @@ sealed interface Cmd {
     data object Widgets : Cmd
     data class NewTask(val text: String) : Cmd
     data class Key(val number: Int, val command: String, val front: Boolean) : Cmd
+    data class Tile(val number: Int, val command: String) : Cmd
     data class Transparency(val percent: Int, val sides: Boolean) : Cmd
     data object Options : Cmd
     data object Reminders : Cmd
@@ -156,6 +157,7 @@ sealed interface Cmd {
                 "event" -> return Usage(EVENT)
                 "widgets" -> return Widgets
                 "button", "front" -> return Key(0, "", word == "front")
+                "tile" -> return Tile(0, "")
                 "task" -> return Usage("task <text>, or tasks to see them")
                 "transparency" -> return Usage(CLEAR)
                 "options" -> return Options
@@ -198,11 +200,11 @@ sealed interface Cmd {
                     if (rest.startsWith("del ", true)) return DeleteRoutine(rest.substring(4).trim().lowercase())
                     return if (' ' in rest) Usage(ROUTINE) else ShowRoutine(rest.lowercase())
                 }
-                "button", "front" -> {
-                    val most = if (word == "front") 4 else 3
+                "button", "front", "tile" -> {
+                    val most = if (word == "button") 3 else 4
                     val n = rest.substringBefore(' ').toIntOrNull()
                     val what = (if (n == null) rest else rest.substringAfter(' ', "")).trim().lowercase()
-                    return if (n != null && n !in 1..most || what.isEmpty()) Usage("$word 1 to $most, then a command or app") else Key(n ?: 1, what, word == "front")
+                    return if (n != null && n !in 1..most || what.isEmpty()) Usage("$word 1 to $most, then a command or app") else if (word == "tile") Tile(n ?: 1, what) else Key(n ?: 1, what, word == "front")
                 }
                 "transparency" -> return rest.substringAfterLast(' ').removeSuffix("%").toIntOrNull()?.takeIf { it in 0..100 && rest.substringBeforeLast(' ', "").trim().lowercase() in listOf("", "sidebar", "sidebars") }?.let { Transparency(it, ' ' in rest) } ?: Usage(CLEAR)
                 "call" -> return Call(rest)
