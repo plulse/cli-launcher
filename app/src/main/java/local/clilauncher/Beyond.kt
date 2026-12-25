@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -42,11 +43,13 @@ open class PromptActivity : MainActivity() {
 /** The same, for the launcher's own tiles and menus, which can hand it something to run or show. Other apps can't open this one. */
 class RunActivity : PromptActivity() {
     override fun begin(i: Intent) {
+        i.getStringExtra(TEXT)?.let { ask(it); return }
         i.getStringArrayListExtra(SHOW)?.let { show(it) } ?: ready(i.getStringExtra(RUN).orEmpty(), true)
     }
     companion object {
         const val RUN = "run"
         const val SHOW = "show"
+        const val TEXT = "text"
         fun intent(c: Context) = Intent(c, RunActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
 }
@@ -57,16 +60,35 @@ class TextActivity : Activity() {
         super.onCreate(b)
         val text = listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT))
             .joinToString(" ").replace(Regex("\\s+"), " ").trim().take(LONGEST)
-        val what = componentName.className.substringAfterLast('.')
-        if (text.isEmpty()) toast("There is no text in that.") else when (what) {
-            "TextUnits" -> Units.common(text).let { l -> if (l.isEmpty()) toast("No size with a unit in that, such as 25 mm.") else startActivity(RunActivity.intent(this).putStringArrayListExtra(RunActivity.SHOW, ArrayList(l))) }
-            "TextEvent" -> try { startActivity(Agenda.create(Booking.within(text, LocalDateTime.now()), text.take(120)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { toast("No calendar app can do that.") }
-            else -> { val task = what == "ShareTask"; Notebook(Store(this)).add(!task, text); toast(if (task) "task added" else "note saved") }
-        }
+        val what = componentName.className.substringAfterLast('.').removePrefix("Text").removePrefix("Share")
+        if (text.isEmpty()) Menus.toast(this, "There is no text in that.")
+        else if (what == "Any") startActivity(RunActivity.intent(this).putExtra(RunActivity.TEXT, text))
+        else Menus.use(this, what, text)
         finish()
     }
-    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     private companion object { const val LONGEST = 5000 }
+}
+
+/** The launcher's entries in other apps' text and share menus. Android remembers which are switched on. */
+object Menus {
+    val text = listOf("TextNote" to "save as note", "TextUnits" to "convert units", "TextEvent" to "add event", "TextAny" to "one entry, asks which")
+    val share = listOf("ShareNote" to "note", "ShareTask" to "task", "ShareUnits" to "units", "ShareEvent" to "event", "ShareAny" to "one entry, asks which")
+    private fun part(c: Context, name: String) = ComponentName(c.packageName, "local.clilauncher.$name")
+
+    fun on(c: Context, name: String) = when (c.packageManager.getComponentEnabledSetting(part(c, name))) {
+        PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> !name.endsWith("Any")
+        else -> c.packageManager.getComponentEnabledSetting(part(c, name)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+    }
+    fun set(c: Context, name: String, on: Boolean) = c.packageManager.setComponentEnabledSetting(part(c, name),
+        if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
+
+    fun use(a: Activity, what: String, text: String) { when (what) {
+        "Units" -> Units.common(text).let { l -> if (l.isEmpty()) toast(a, "No size with a unit in that, such as 25 mm.") else a.startActivity(RunActivity.intent(a).putStringArrayListExtra(RunActivity.SHOW, ArrayList(l))) }
+        "Event" -> try { a.startActivity(Agenda.create(Booking.within(text, LocalDateTime.now()), text.take(120)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { toast(a, "No calendar app can do that.") }
+        "Task" -> { Notebook(Store(a)).add(false, text); toast(a, "task added") }
+        else -> { Notebook(Store(a)).add(true, text); toast(a, "note saved") }
+    } }
+    fun toast(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_SHORT).show()
 }
 
 /** Buttons in the pull-down panel. Each runs a command the user chose. */

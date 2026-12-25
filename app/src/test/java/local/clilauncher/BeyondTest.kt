@@ -88,6 +88,17 @@ class BeyondTest : Screen() {
         assertNull(text("TextUnits", Intent.EXTRA_PROCESS_TEXT, "no sizes")); val e = text("TextEvent", Intent.EXTRA_PROCESS_TEXT, "Can we meet on 12 Jan 2pm, at the yard?")!!
         assertEquals("Can we meet on 12 Jan 2pm, at the yard?", e.getStringExtra(CalendarContract.Events.TITLE)); assertTrue(e.hasExtra(CalendarContract.EXTRA_EVENT_END_TIME)); assertFalse(text("TextEvent", Intent.EXTRA_PROCESS_TEXT, "site visit")!!.hasExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME))
     }
+    private fun offered(action: String) = app.packageManager.queryIntentActivities(Intent(action).setType("text/plain"), 0).filter { it.activityInfo.packageName == app.packageName }.map { it.activityInfo.name.substringAfterLast('.') }.toSet()
+    @Test fun menusCanBeShortened() {
+        assertEquals(setOf("TextNote", "TextUnits", "TextEvent"), offered(Intent.ACTION_PROCESS_TEXT)); assertEquals(setOf("ShareNote", "ShareTask", "ShareUnits", "ShareEvent"), offered(Intent.ACTION_SEND))
+        type("options"); tap("rest of the phone"); tap("text and share menus"); shot("menus"); listOf("save as note", "convert units", "add event", "one entry, asks which").forEach { tap(it) }
+        assertEquals(setOf("TextAny"), offered(Intent.ACTION_PROCESS_TEXT)); assertEquals("sharing is as it was", 4, offered(Intent.ACTION_SEND).size); tap("add event"); assertEquals(setOf("TextAny", "TextEvent"), offered(Intent.ACTION_PROCESS_TEXT))
+        assertTrue(text("ShareUnits", Intent.EXTRA_TEXT, "80 kg")!!.hasExtra(RunActivity.SHOW)); assertTrue(text("ShareEvent", Intent.EXTRA_TEXT, "lunch tomorrow 1pm")!!.hasExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME))
+        val i = text("TextAny", Intent.EXTRA_PROCESS_TEXT, "80 kg of plate")!!; assertTrue("asks first", Notebook(Store(app)).let { it.notes.isEmpty() && it.tasks.isEmpty() })
+        over(RunActivity::class.java, i); shot("menu-ask"); tap("convert units"); assertTrue("80 kg = 176.37 lb" in texts()); assertFalse(a.isFinishing)
+        over(RunActivity::class.java, Intent(i)); tap("save as task"); assertEquals(listOf("80 kg of plate"), Notebook(Store(app)).tasks.map { it.text }); assertTrue(a.isFinishing)
+        over(PromptActivity::class.java, Intent(Intent.ACTION_ASSIST).putExtra(RunActivity.TEXT, "from outside")); assertFalse("from outside" in texts())
+    }
     @Test fun sizesAndDaysInText() {
         assertEquals(listOf("2400 mm = 94.488 in", "6 mm = 0.23622 in"), Units.common("2400mm x 6 mm")); assertEquals(listOf("20 c = 68 f"), Units.common("20°C")); assertTrue(Units.common("room 12, 3 people").isEmpty())
         val now = LocalDateTime.of(2026, 12, 25, 10, 0); assertEquals("2026-12-28T14:00", Booking.within("the crane comes Monday at 2pm, ok?", now)!!.start.toString()); assertNull(Booking.within("nothing here", now))

@@ -88,6 +88,35 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
+        <activity-alias android:name=".ShareUnits" android:enabled="true" android:exported="true" android:label="CLI units" android:targetActivity=".TextActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ShareEvent" android:enabled="true" android:exported="true" android:label="CLI event" android:targetActivity=".TextActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <!-- One entry that asks what to do, for anyone who wants a short menu. -->
+        <activity-alias android:name=".TextAny" android:enabled="false" android:exported="true" android:label="CLI" android:targetActivity=".TextActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".ShareAny" android:enabled="false" android:exported="true" android:label="CLI" android:targetActivity=".TextActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
         <activity-alias android:name=".TextNote" android:exported="true" android:label="CLI: save as note" android:targetActivity=".TextActivity">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />

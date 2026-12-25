@@ -488,7 +488,15 @@ open class MainActivity : Activity() {
             if (!start(i, quiet = true)) start(Intent(android.app.WallpaperManager.ACTION_LIVE_WALLPAPER_CHOOSER))
         })
         o.addView(row("screen saver", "choose") { start(Intent(Settings.ACTION_DREAM_SETTINGS)) })
-        o.addView(text("In other apps, select text for CLI notes, units and events, or share to CLI note or CLI task.", DIM).apply { setPadding(dp(8), dp(6), dp(8), 0) })
+        o.addView(row("text and share menus", "choose") { menus() })
+    }
+
+    /** Which of the launcher's entries other apps show when text is selected or shared. */
+    private fun menus(): Unit = say { o ->
+        for ((title, l) in listOf("when text is selected in an app" to Menus.text, "when something is shared" to Menus.share)) {
+            o.addView(text(title, DIM).apply { setPadding(dp(8), dp(6), dp(8), 0) })
+            for ((name, label) in l) { val on = Menus.on(this, name); o.addView(row(label, if (on) "shown" else "hidden") { Menus.set(this, name, !on); menus() }) }
+        }
     }
 
     // ---- the prompt over another app
@@ -503,6 +511,18 @@ open class MainActivity : Activity() {
         if (chosen && q.isNotEmpty() && understand(q) !is Cmd.Usage && q !in listOf("web", "call", "note")) { run(q); return }
         if (q.isNotEmpty()) { prompt.setText("$q "); prompt.setSelection(prompt.length()) }
         showKeyboard(prompt)
+    }
+
+    /** What to do with some text from another app. */
+    protected fun ask(text: String) {
+        hideKeyboard()
+        say { o ->
+            o.addView(text(text.take(120), DIM))
+            for ((what, label) in listOf("Note" to "save as note", "Task" to "save as task", "Units" to "convert units", "Event" to "add event")) o.addView(row(label) {
+                val sizes = if (what == "Units") Units.common(text) else emptyList()
+                if (sizes.isNotEmpty()) show(sizes) else { Menus.use(this, what, text); finish() }
+            })
+        }
     }
 
     protected fun show(l: List<String>) {
