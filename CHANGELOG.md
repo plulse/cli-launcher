@@ -1,3 +1,6 @@
+## 1.10.0 (build 17), 2026-12-25
+Prompt over any app as the digital assistant, four pull-down tiles, CLI in the text and share menus, live wallpaper and screen saver
+
 ## 1.9.0 (build 16), 2026-12-25
 Routines run several commands from one word. Reply to messages from the notifications box. Save and restore settings as a file. Type event fri 2pm <what> to fill in a calendar event. An x clears the input line. Bluetooth batteries at 20% or below are yellow.
 
