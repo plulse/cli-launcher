@@ -24,6 +24,7 @@ import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -188,10 +189,10 @@ class CoverActivity : Activity() {
             due.forEach { t -> o.addView(row("[ ] " + t.text, indent = 0) { Notebook(store).tick(t.id); agenda(tomorrow) }) } }
     }
 
-    private fun tasks(): Unit = instead("tasks") { o ->
+    private fun tasks(title: String = "tasks"): Unit = instead(title) { o ->
         val book = Notebook(store); val l = book.tasks
         if (l.isEmpty()) o.addView(text("nothing to do"))
-        l.sortedBy { it.done }.forEach { t -> o.addView(row((if (t.done) "[x] " else "[ ] ") + t.text, indent = 0) { book.tick(t.id); tasks() }) }
+        l.sortedBy { it.done }.forEach { t -> o.addView(row((if (t.done) "[x] " else "[ ] ") + t.text, indent = 0) { val next = book.tick(t.id); if (next == null) tasks() else tasks("done, next " + next.words(LocalDateTime.now()).removePrefix("due ")) }) }
     }
 
     /** Finding an app by name means reading the whole list, so it is done off the main thread. */

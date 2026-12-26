@@ -40,10 +40,22 @@ The launcher reads and writes these from 1.13.0.
 | Name | On | Holds |
 |---|---|---|
 | `due` | tasks | `"2027-01-05"` for a day, or `"2027-01-05T14:00"` with a time. It is local time, with no time zone, so 2pm stays 2pm. |
+| `repeat` | tasks | `"1 day"`, `"2 week"`, `"1 month 31"` or `"weekday"`: how often it comes round. From 1.14.0, see below. |
+| `slot` | tasks | Written like `due`: when a repeating task was meant to be, if just this one was moved. From 1.14.0, see below. |
 | `pinned` | both | `true`. Taken away when it is unpinned. |
 | `place` | both | A whole number that takes over from `made` in the order below. Taken as `made` when missing. |
 
 A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:00:00Z"`, counts as missing, but stays in the file. Leave out a detail rather than writing `null` or an empty text.
+
+**Repeating.** `repeat` is a number from 1 to 999 without leading zeros, then `day`, `week` or `month`. A month is followed by the day of the month, 1 to 31, and months that are too short use their last day. A year is 12 months. `"weekday"` is Monday to Friday. It counts as missing on a note, or without a `due` that can be read.
+
+- **Ticking** a repeating task leaves `done` as `false`, sets `due` to the next time and takes `slot` away. It stays the same item, so ticking it on two devices can't make two.
+- **The next time** is counted in steps from `slot`, or from `due` without one, and has the same time of day, or none. It is the first that is later than both `slot` and `due` and is not overdue. A day counts from its midnight, and is overdue once it is over. A time is overdue once it has passed.
+- **Moving just this one** changes `due` and puts the old `due` in `slot`, unless there is a `slot` already, which stays. If `due` is moved back to `slot`, `slot` is taken away.
+- **Changing how it repeats** sets `due` and `repeat` and takes `slot` away. Taking away `due` takes all three.
+- A ticked one, with `done` as `true`, was ticked by an app that doesn't know about repeating. Show it as ticked. Unticking it only sets `done`.
+
+`repeats.json` has examples.
 
 **Order.** Pinned items first, then by `place`, then by `id`. Ticked tasks may be shown after the others.
 

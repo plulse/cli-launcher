@@ -14,6 +14,10 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
     private val more by lazy { runCatching { JSONObject(extra) }.getOrDefault(JSONObject()) }
     /** When a task is due, as written in the file, or null. */
     val due: Due? get() = (more.opt("due") as? String)?.let { Due.read(it) }
+    /** How often it comes round. It needs a day to count from. */
+    val repeat: Repeat? get() = if (note || due == null) null else (more.opt("repeat") as? String)?.let { Repeat.read(it) }
+    /** When a repeating one was meant to be, if just this one was moved. */
+    val slot: Due? get() = (more.opt("slot") as? String)?.let { Due.read(it) }
     val pinned get() = more.opt("pinned") == true
     /** Where it is shown. Without one it goes by when it was made. */
     val place get() = when (val p = more.opt("place")) { is Int -> p.toLong(); is Long -> p; else -> made }
@@ -71,8 +75,11 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     val notes get() = live(items, true)
     val tasks get() = live(items, false)
 
-    fun add(note: Boolean, text: String, due: Due? = null) { val l = items; save(l + fresh(l, note, Task(false, text)).with("due", due?.toString())) }
-    fun due(id: String, d: Due?) = change(setOf(id)) { it.with("due", d?.toString()) }
+    fun add(note: Boolean, text: String, due: Due? = null, repeat: Repeat? = null) { val l = items; save(l + fresh(l, note, Task(false, text)).timed(due, repeat, null)) }
+    private fun Item.timed(due: Due?, repeat: Repeat?, slot: Due?) = with("due", due?.toString()).with("repeat", repeat?.toString()).with("slot", slot?.toString())
+    fun plan(id: String, due: Due?, repeat: Repeat?) = change(setOf(id)) { it.timed(due, repeat, null) }
+    /** Moves when it is due. If it repeats, only this one moves. */
+    fun due(id: String, d: Due) = change(setOf(id)) { i -> val r = i.repeat; val meant = i.slot ?: i.due; if (r == null) i.with("due", d.toString()) else i.timed(d, r, meant.takeIf { it != d }) }
     fun pin(id: String) = change(setOf(id)) { it.with("pinned", if (it.pinned) null else true) }
     /** Moves the item at [from] to [to] in [l], as it is shown. Only that item changes unless its new neighbours leave no number free, because a change here can beat an edit of the same item elsewhere. */
     fun move(l: List<Item>, from: Int, to: Int) {
@@ -85,7 +92,12 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
         change(new.keys) { it.with("place", new.getValue(it.id)) }
     }
     fun edit(id: String, text: String) = change(setOf(id)) { it.copy(text = text, gone = false) }
-    fun tick(id: String) = change(setOf(id)) { it.copy(done = !it.done) }
+    /** One that repeats isn't ticked but moves on to its next time, which is given back. It stays one item, so two devices can't make two of the next. */
+    fun tick(id: String): Due? {
+        var next: Due? = null
+        change(setOf(id)) { i -> val r = i.repeat; if (i.done || r == null) i.copy(done = !i.done) else { next = r.next(i.due!!, i.slot, LocalDateTime.now()); i.timed(next, r, null) } }
+        return next
+    }
     /** The words and details go too: only the fact that it was deleted is kept. */
     fun delete(ids: Collection<String>) = change(ids.toSet()) { it.copy(text = "", done = false, gone = true, extra = "") }
     /** Puts back [old] copies as they were. */

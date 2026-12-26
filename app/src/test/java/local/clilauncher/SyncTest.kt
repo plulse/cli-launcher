@@ -78,6 +78,13 @@ class SyncTest {
         }
     }
 
+    @Test fun sharedRepeats() {
+        val all = org.json.JSONArray(File("../notes-format/repeats.json").readText())
+        for (i in 0 until all.length()) all.getJSONObject(i).let { c -> fun d(k: String) = if (c.has(k)) Due.read(c.getString(k))!! else null
+            val r = Repeat.read(c.getString("repeat"))!!; assertEquals(c.getString("repeat"), r.toString()); assertEquals(c.getString("name"), c.getString("next"), r.next(d("due")!!, d("slot"), java.time.LocalDateTime.parse(c.getString("now"))).toString()) }
+        listOf("0 day", "01 week", "1 month", "1 month 32", "2 weekday", "1 year", "1000 day", "week").forEach { org.junit.Assert.assertNull(it, Repeat.read(it)) }
+    }
+
     @Test fun unknownDetailsSurviveThePhone() {
         val due = Item("a", false, "order plate", false, 1, 5, extra = """{"due":"2027-01-05","tags":["work",2]}""")
         Cloud.file.writeText(Notebook.write(listOf(due))); assertEquals("written and read the same", listOf(due), cloud())

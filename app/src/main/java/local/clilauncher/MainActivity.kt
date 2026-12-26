@@ -966,7 +966,7 @@ open class MainActivity : Activity() {
             Cmd.Widgets -> openSide(widgetSide)
             is Cmd.Key -> (if (c.front) frontSlots else middleSlots).let { if (c.command.isEmpty()) chooseWhich(it) else set(it, c.number - 1, c.command) }
             is Cmd.Tile -> if (c.command.isEmpty()) chooseWhich(tileSlots) else set(tileSlots, c.number - 1, c.command)
-            is Cmd.NewTask -> { val now = LocalDateTime.now(); val (t, due) = Due.split(c.text, now); Notebook(store).add(false, t, due); tell("task added: $t" + (due?.let { ", " + it.words(now) } ?: "")); if (due?.timed == true && store.dueAlerts) askToNotify() }
+            is Cmd.NewTask -> { val now = LocalDateTime.now(); val p = Plan.split(c.text, now); Notebook(store).add(false, p.text, p.due, p.repeat); tell("task added: ${p.text}" + if (p.due == null) "" else ", " + p.words(now)); if (p.due?.timed == true && store.dueAlerts) askToNotify() }
             is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
             is Cmd.Agenda -> agenda(c.tomorrow)
@@ -1210,6 +1210,7 @@ open class MainActivity : Activity() {
             note <text>, notes, note del 1
             task <text>, tasks
             task <text> fri 2pm  with when it is due
+            task <text> every fri 2pm  to repeat it
             widgets
             call <name or number>
             text <name> <message>

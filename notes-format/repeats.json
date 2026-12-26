@@ -1,0 +1,17 @@
+[
+{"name": "weekly", "due": "2027-01-01T15:00", "repeat": "1 week", "now": "2027-01-01T15:10", "next": "2027-01-08T15:00"},
+{"name": "ticked early", "due": "2027-01-01T15:00", "repeat": "1 week", "now": "2026-12-30T09:00", "next": "2027-01-08T15:00"},
+{"name": "missed ones are passed over", "due": "2027-01-01T15:00", "repeat": "1 week", "now": "2027-01-18T09:00", "next": "2027-01-22T15:00"},
+{"name": "fortnights keep their weeks", "due": "2027-01-01", "repeat": "2 week", "now": "2027-01-18T09:00", "next": "2027-01-29"},
+{"name": "a day is not overdue until it is over", "due": "2027-01-01", "repeat": "1 day", "now": "2027-01-04T23:00", "next": "2027-01-04"},
+{"name": "a time already past today is passed over", "due": "2027-01-01T08:00", "repeat": "1 day", "now": "2027-01-04T09:00", "next": "2027-01-05T08:00"},
+{"name": "exactly now is not overdue", "due": "2027-01-01T08:00", "repeat": "1 day", "now": "2027-01-04T08:00", "next": "2027-01-04T08:00"},
+{"name": "weekdays skip the weekend", "due": "2027-01-01T07:00", "repeat": "weekday", "now": "2027-01-01T07:30", "next": "2027-01-04T07:00"},
+{"name": "a short month uses its last day", "due": "2027-01-31", "repeat": "1 month 31", "now": "2027-01-31T10:00", "next": "2027-02-28"},
+{"name": "and the 31st comes back", "due": "2027-02-28", "repeat": "1 month 31", "now": "2027-02-28T10:00", "next": "2027-03-31"},
+{"name": "yearly on 29 february", "due": "2028-02-29", "repeat": "12 month 29", "now": "2028-02-29T10:00", "next": "2029-02-28"},
+{"name": "moved later, the rest stay on their day", "due": "2027-01-04T09:00", "repeat": "1 week", "now": "2027-01-04T09:30", "next": "2027-01-08T15:00", "slot": "2027-01-01T15:00"},
+{"name": "moved earlier, it does not come round twice", "due": "2026-12-31", "repeat": "1 week", "now": "2026-12-31T10:00", "next": "2027-01-08", "slot": "2027-01-01"},
+{"name": "moved past the next one", "due": "2027-01-02T10:00", "repeat": "1 day", "now": "2027-01-02T10:05", "next": "2027-01-03T08:00", "slot": "2027-01-01T08:00"},
+{"name": "a time given to a whole day does not last", "due": "2027-01-01T16:00", "repeat": "1 week", "now": "2027-01-01T16:05", "next": "2027-01-08", "slot": "2027-01-01"}
+]

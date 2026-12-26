@@ -9,8 +9,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
+import android.graphics.drawable.Icon
 import android.media.RingtoneManager
+import android.net.Uri
+import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 object Timer {
     private fun alarm(c: Context) = PendingIntent.getBroadcast(c, 1, Intent(c, TimerReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -66,6 +70,22 @@ object Reminders {
 /** Notifies when a task with a time comes due. One alarm is set, for whichever is next. */
 object Dues {
     private const val ID = 2
+    private const val DONE = "done"
+    private const val LATER = "later"
+
+    /** The address only tells the buttons of one task from those of another. */
+    private fun key(c: Context, t: Item, what: String, name: String) = Notification.Action.Builder(null as Icon?, name, PendingIntent.getBroadcast(c, 0,
+        Intent(what, Uri.fromParts("task", t.id, null), c, DueReceiver::class.java).putExtra("due", t.due.toString()), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()
+
+    /** A button on a notification. If the task has changed since, for example on the computer, it is left alone. */
+    fun press(c: Context, i: Intent) {
+        val id = i.data?.schemeSpecificPart ?: return; val book = Notebook(Store(c))
+        if (book.tasks.any { it.id == id && !it.done && it.due.toString() == i.getStringExtra("due") }) {
+            if (i.action == DONE) book.tick(id) else book.due(id, Due(LocalDateTime.now().plusHours(1).truncatedTo(ChronoUnit.MINUTES), true))
+        }
+        c.getSystemService(NotificationManager::class.java).cancel(id, ID); Sync.watch?.invoke()
+    }
+
     private fun alarm(c: Context) = PendingIntent.getBroadcast(c, 2, Intent(c, DueReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     private fun open(c: Context) = Notebook.live(Notebook.parse(Store(c).items), false).filter { !it.done }.mapNotNull { t -> t.due?.takeIf { it.timed }?.let { t to it.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() } }
 
@@ -85,13 +105,14 @@ object Dues {
         if (s.dueAlerts) open(c).filter { it.second in s.dueSeen + 1..now }.forEach { (t, _) ->
             nm.createNotificationChannel(NotificationChannel("reminder", "Reminders", NotificationManager.IMPORTANCE_HIGH))
             nm.notify(t.id, ID, Notification.Builder(c, "reminder").setSmallIcon(R.drawable.ic_fg).setContentTitle(t.text).setContentText("due now").setCategory(Notification.CATEGORY_REMINDER)
-                .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build())
+                .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true)
+                .addAction(key(c, t, DONE, "done")).addAction(key(c, t, LATER, "in 1 hour")).build())
         }
         s.dueSeen = now; schedule(c)
     }
 }
 
-class DueReceiver : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = Dues.ring(c) }
+class DueReceiver : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = if (i.action == null) Dues.ring(c) else Dues.press(c, i) }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {

@@ -1,0 +1,48 @@
+package local.clilauncher
+
+import android.app.NotificationManager
+import android.widget.EditText
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.robolectric.Shadows.shadowOf
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+class RepeatTest : Screen() {
+    private val now = LocalDateTime.of(2026, 12, 25, 10, 0) // a Friday
+    private val book get() = Notebook(Store(app))
+
+    @Test fun everyAtTheEnd() {
+        fun s(q: String) = Plan.split(q, now).let { "${it.text}|${it.due ?: ""}|${it.repeat ?: ""}" }
+        mapOf("timesheet every fri 3pm" to "timesheet|2026-12-25T15:00|1 week", "timesheet every friday at 9am" to "timesheet|2027-01-01T09:00|1 week", "timesheet fri 3pm every week" to "timesheet|2026-12-25T15:00|1 week",
+            "bins every other mon" to "bins|2026-12-28|2 week", "bins every 2 weeks tue 7am" to "bins|2026-12-29T07:00|2 week", "tablets every day 8am" to "tablets|2026-12-26T08:00|1 day", "sweep every day" to "sweep|2026-12-25|1 day",
+            "prestart every weekday 6:30am" to "prestart|2026-12-28T06:30|weekday", "rent every month on the 1st" to "rent|2027-01-01|1 month 1", "bas every 3 months 28 jan" to "bas|2027-01-28|3 month 28", "invoice every 31st 5pm" to "invoice|2026-12-31T17:00|1 month 31",
+            "rego every 4 mar" to "rego|2027-03-04|12 month 4", "rego due 4 mar every year" to "rego|2027-03-04|12 month 4", "Grease press due every 2 months" to "Grease press|2026-12-25|2 month 25",
+            "order plate fri 2pm" to "order plate|2026-12-25T14:00|").forEach { (q, a) -> assertEquals(a, s(q)) }
+        listOf("check every weld", "every fri 3pm", "test every 3 beams", "bolt every 300", "read every 0 days", "look at every").forEach { assertEquals("$it||", s(it)) }
+        assertEquals("due today 15:00, every week", Plan.split("a every fri 3pm", now).words(now)); assertEquals("every 2 years", Repeat(24, "month", 1).words); assertNull(Plan.typed("every thing", now)); assertEquals("1 week", Plan.typed("fri 2pm every week", now)!!.repeat.toString())
+    }
+
+    @Test fun tickingMovesItOn() {
+        val today = LocalDate.now(); assertTrue(type("task sweep #shop every day").endsWith("task added: sweep #shop, due today, every day")); type("tasks"); shot("repeat")
+        tap("[ ] sweep #shop\n    due today, every day"); assertEquals(today.plusDays(1).toString(), book.tasks.single().due.toString()); assertTrue("not ticked", !book.tasks.single().done); assertTrue("${texts()}", "done, next tomorrow" in texts()); shot("repeat-done")
+        tap("undo"); val t = book.tasks.single(); assertEquals(today.toString(), t.due.toString())
+        target("[ ] sweep #shop\n    due today, every day").performLongClick(); settle(); tap("due"); val box = a.findViewById<EditText>(R.id.jot); assertEquals("move just this one, or none", box.hint); box.setText("tomorrow 9am"); tap("save")
+        assertEquals(today.toString(), book.tasks.single().slot.toString()); assertEquals("1 day", book.tasks.single().repeat.toString()); book.due(t.id, Due(today.atStartOfDay(), false)); assertNull("moved back", book.tasks.single().slot)
+        book.plan(t.id, null, null); assertEquals("", book.tasks.single().extra); book.tick(t.id); assertTrue(book.tasks.single().done)
+    }
+
+    @Test fun notificationButtons() {
+        val nm = app.getSystemService(NotificationManager::class.java); val soon = LocalDateTime.now().minusMinutes(1).withSecond(0).withNano(0)
+        fun ring() { Store(app).dueSeen = System.currentTimeMillis() - 600_000; Dues.ring(app) }
+        fun press(k: Int, text: String) { nm.activeNotifications.first { it.notification.extras.getString("android.title") == text }.notification.actions[k].actionIntent.let { Dues.press(app, shadowOf(it).savedIntent) } }
+        fun t(s: String) = book.tasks.first { it.text == s }
+        book.add(false, "once", Due(soon, true)); book.add(false, "daily", Due(soon, true), Repeat(1, "day")); ring(); assertEquals(2, nm.activeNotifications.size)
+        press(1, "daily"); assertEquals(1, nm.activeNotifications.size); assertEquals("only this one moves", soon.toString(), t("daily").slot!!.at.toString()); assertTrue(t("daily").due!!.at.let { it.isAfter(soon.plusMinutes(59)) && it.isBefore(soon.plusMinutes(63)) })
+        val old = shadowOf(nm.activeNotifications.single().notification.actions[0].actionIntent).savedIntent
+        press(0, "once"); assertTrue(t("once").done); assertEquals(0, nm.activeNotifications.size); Dues.press(app, old); assertTrue("a second press does nothing", t("once").done)
+        book.tick(t("daily").id); assertEquals("back to its own time", soon.toLocalTime(), t("daily").due!!.at.toLocalTime()); assertNull(t("daily").slot)
+    }
+}
