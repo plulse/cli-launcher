@@ -6,7 +6,7 @@ A home screen for the owner's Galaxy Z Flip7 (Android 17, One UI 9), styled on a
 
 CLI Launcher, CLI Desktop and CLI Keyboard carry this part word for word. Change it in `plulse/cli-launcher` first, then start a thread for each of the other two apps to copy it.
 
-- **Pushing:** finished, tested commits go to `main` without asking. Push once per finished update, not after each step. Try things out on a separate branch. No pull requests unless asked, and never rewrite history or move a tag without asking.
+- **Pushing:** finished, tested commits go to `main` without asking. Push once per finished update, not after each step, and to one branch at a time, so that GitHub doesn't test the same code twice. Try things out on a separate branch. No pull requests unless asked, and never rewrite history or move a tag without asking.
 - **Versions:** up 0.1 for features, 0.0.1 for fixes. Nothing else.
 - **Testing:** GitHub tests every push that changes more than text. Each change is tested once: a release uses the pass that same code already has, on any branch, and only runs what is missing. Run the tests a change needs here before pushing, a new test alone before the rest, and look at pictures of any screen that changed. Slow tests that only matter to a release run before a release.
 - **When a test fails on GitHub:** read the full log and any crash log before changing anything, and have the test print them if it doesn't. If the cause is still not clear, try several fixes at once on a separate branch, instead of one after another.
@@ -17,6 +17,7 @@ CLI Launcher, CLI Desktop and CLI Keyboard carry this part word for word. Change
 - **Public repository:** never commit signing keys, real names, email addresses or real notes. Test data is made up.
 - **Keys:** the signing key stays the same for good, or installed copies can't update.
 - **Threads:** work happens in threads of the **CLI apps** project. Start a new thread for each app and batch of work, named after it, such as "Launcher 1.16: checklists on PC".
+- **Shared tables:** when numbers in `answers/` in `plulse/cli-launcher` are new or change, the owner checks them before the other two apps start to copy them.
 - **Shared notes file:** its rules are in `notes-format/` in `plulse/cli-launcher`. Change them there first.
 
 ## Turned down
