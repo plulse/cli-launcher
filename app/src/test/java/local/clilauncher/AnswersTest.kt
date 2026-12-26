@@ -48,4 +48,16 @@ class AnswersTest {
         assertEquals(Cmd.Usage(Cmd.TAP), Cmd.parse("tap")); assertEquals(Cmd.Usage(Cmd.TAP), Cmd.parse("tap m13")); assertEquals(Cmd.Usage(Cmd.BOLT), Cmd.parse("bolt")); assertEquals(Cmd.Usage(Cmd.PLATE), Cmd.parse("weight 310ub40.4 cheese"))
         assertEquals(Cmd.Open("2400x1200x6"), Cmd.parse("2400x1200x6"))
     }
+
+    /** Pasted by mistake, a very long number must get no answer and not close the app. */
+    @Test fun numbersTooLongToWorkWith() {
+        val long = "9".repeat(400); val half = "9".repeat(200); val deep = "(".repeat(20_000)
+        val asked = listOf("$long mm in", "-$long c f", "weight ${long}x1200x6", "weight ${half}x${half}x6", "weight 100x$long flat", "weight ${half}x$half flat", "weight ${long}x100x5 rhs", "weight ${long}x5 chs", "weight ${half}x${half}x5 ea",
+            "310ub40.4 ${long}m", "310ub$long", "${long}ub40", "$long*2", long, deep + "1", deep + "1" + ")".repeat(20_000), "-".repeat(20_000) + "1", "tap m$long", "tap m12x$long", "tap $long-13", "bolt $long",
+            "timer $long", "alarm $long", "alarm $long:30", "remind ${long}pm tea", "event $long jan tea", "task tea every $long days", "task tea $long/1", "transparency $long", "key $long torch", "text $long hi")
+        val bad = asked.mapNotNull { q -> try { Cmd.parse(q); null } catch (e: Throwable) { "${q.replace(Regex("(.)\\1{20,}"), "$1..")}: ${e.javaClass.simpleName}" } }
+        assertEquals("", bad.joinToString("\n"))
+        assertEquals(listOf("25 mm = 0.98425 in"), Units.common("$long mm and 25 mm")); assertEquals(null, Units.convert("$long mm in")); assertEquals(null, Calc.eval(deep + "1" + ")".repeat(20_000)))
+        assertEquals("7", Calc.eval("(".repeat(50) + "7" + ")".repeat(50)))
+    }
 }

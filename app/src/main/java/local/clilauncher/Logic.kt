@@ -6,18 +6,23 @@ import java.math.RoundingMode
 /** Plain logic with no Android in it, so it can be tested quickly. */
 object Calc {
     private val allowed = Regex("[\\d\\s.+*/()-]*\\d[\\d\\s.+*/()-]*")
+    /** Brackets inside brackets, so that a very long line can't use up the stack. */
+    private const val DEEPEST = 200
     fun looksLikeSum(q: String) = allowed.matches(q)
 
     /** The answer as text, or null if the sum is not complete. */
     fun eval(q: String): String? = try {
         val t = Regex("\\d+\\.?\\d*|\\.\\d+|[-+*/()]").findAll(q).map { it.value }.toList()
         require(t.joinToString("") == q.replace(Regex("\\s"), ""))
-        var i = 0
+        var i = 0; var depth = 0
         lateinit var sum: () -> Double
-        fun atom(): Double = when (val x = t[i++]) {
-            "(" -> sum().also { require(t[i++] == ")") }
-            "-" -> -atom()
-            else -> x.toDouble()
+        fun atom(): Double {
+            require(++depth <= DEEPEST)
+            return when (val x = t[i++]) {
+                "(" -> sum().also { require(t[i++] == ")") }
+                "-" -> -atom()
+                else -> x.toDouble()
+            }.also { depth-- }
         }
         fun product(): Double {
             var v = atom()

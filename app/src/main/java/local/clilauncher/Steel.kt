@@ -28,8 +28,10 @@ object Sections {
     private val sized = Regex("(?:($KIND) )?($N(?: ?[x*] ?$N){1,2})(?: ?($KIND))?((?: .+)?)")
     private val long = Regex("($N) (mm|m)\\b")
 
-    /** Null if this is not about a section. */
-    fun weigh(q: String): String? {
+    /** Null if this is not about a section, or if a number in it is too long to work with. */
+    fun weigh(q: String): String? = try { read(q) } catch (e: NumberFormatException) { null }
+
+    private fun read(q: String): String? {
         val s = q.trim().lowercase().replace(Regex("\\s+"), " ").replace(long, "$1$2")
         named.matchEntire(s)?.destructured?.let { (size, kind, mass, rest) -> return named(size, kind, mass, rest) }
         val (before, sizes, after, rest) = sized.matchEntire(s)?.destructured ?: return null

@@ -30,7 +30,9 @@ object Units {
         val from = all[same[a] ?: a] ?: return null
         val to = all[same[b] ?: b] ?: return null
         if (from.kind != to.kind) return "$a and $b don't measure the same thing"
-        return tidy((n.toDouble() * from.size + from.zero - to.zero) / to.size) + " " + (same[b] ?: b)
+        val v = (n.toDouble() * from.size + from.zero - to.zero) / to.size
+        // A number of several hundred digits is too long to work with.
+        return if (v.isFinite()) tidy(v) + " " + (same[b] ?: b) else null
     }
 
     private val partner = mapOf("mm" to "in", "cm" to "in", "m" to "ft", "km" to "mi", "in" to "mm", "ft" to "m", "yd" to "m", "mi" to "km", "g" to "oz", "kg" to "lb", "t" to "lb", "lb" to "kg", "oz" to "g",
@@ -40,7 +42,7 @@ object Units {
     /** Every size in some text, with what it is in the other system: "25.4 mm = 1 in". */
     fun common(text: String): List<String> = measure.findAll(text.lowercase().replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "")).mapNotNull { m ->
         val (n, u) = m.destructured; val from = same[u] ?: u
-        partner[from]?.let { "$n $from = ${convert("$n $from $it")}" }
+        partner[from]?.let { convert("$n $from $it") }?.let { "$n $from = $it" }
     }.distinct().take(5).toList()
 
     /** Five significant figures, but never fewer than the whole number. */
@@ -62,6 +64,7 @@ object Plate {
         for (w in m.groupValues[4].split(' ').filter { it.isNotEmpty() })
             if (w in metals) metal = w else count = w.removePrefix("x").toIntOrNull()?.takeIf { it > 0 } ?: return null
         val each = m.groupValues.subList(1, 4).fold(1.0) { a, s -> a * s.toDouble() } * 1e-9 * metals.getValue(metal)
+        if (!(each * count).isFinite()) return null
         val one = "${Units.tidy(each)} kg" + if (count > 1) " each, ${Units.tidy(each * count)} kg for $count" else ""
         return "$one ($metal, ${metals[metal]} kg/m3)"
     }
