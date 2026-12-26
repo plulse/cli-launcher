@@ -1,3 +1,6 @@
+## 1.14.0 (build 22), 2026-12-26
+Tasks can repeat, such as: task timesheet every fri 3pm. Ticking one moves it to its next date, with an undo. Notifications for tasks that are due have two buttons, done and in 1 hour.
+
 ## 1.13.0 (build 21), 2026-12-26
 Tasks can have a due date or time, such as: task order plate fri 2pm. Overdue ones are yellow, and the ones due show under today. Tasks with a time notify when they are due, which can be switched off under options, notes + backup. Notes and tasks can be pinned and moved up or down, #tags filter the list, and notes keep their line breaks when edited.
 
