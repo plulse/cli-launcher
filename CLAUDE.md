@@ -2,18 +2,30 @@
 
 A home screen for the owner's Galaxy Z Flip7 (Android 17, One UI 9), styled on a command line. `README.md` says what each file does. CLI Desktop (`plulse/cli-desktop`) and CLI Keyboard (`plulse/cli-keyboard`) are its siblings, each built in its own session.
 
-## The owner's rules
+## The same in all three apps
 
-- Finished, tested commits go to `main` without asking. **Release only when they say so**, such as "release 1.15.0".
-- New features raise the version by 0.1, fixes by 0.0.1. Nothing else.
-- In replies, tag important claims 🟢 **[Certain]** with hard evidence, 🟡 **[Likely]** for a strong inference, 🔴 **[Guessing]** when filling a gap. Use APA references for outside sources. Point out better options. Any length is fine, but don't repeat things at the end.
-- Turned down, so don't suggest again: lock screen work, a job timer, a calendar page, preset routines, a tasks page in the home panel, KDE Connect, and `site` and `tdv` commands.
+CLI Launcher, CLI Desktop and CLI Keyboard carry this part word for word. Change it in `plulse/cli-launcher` first, then tell the other two sessions.
+
+- **Pushing:** finished, tested commits go to `main` without asking. Push once per finished update, not after each step. Try things out on a separate branch. No pull requests unless asked, and never rewrite history or move a tag without asking.
+- **Versions:** up 0.1 for features, 0.0.1 for fixes. Nothing else.
+- **Testing:** GitHub tests every push that changes more than text. Each change is tested once: a release uses the pass it already has on `main`, and only runs what is missing. Run the tests a change needs here before pushing, and look at pictures of any screen that changed. Slow tests that only matter to a release run before a release.
+- **Releasing:** only when the owner says so, such as "release 1.15.0". Yes to a feature or a plan is not yes to a release. GitHub builds, signs, checks and publishes. Then download the published file, check its version, key and permissions, and only then say it can be installed.
+- **Waiting:** wait to be told when a run is finished instead of checking again and again, because each check rereads the whole conversation.
+- **Replies:** tag important claims 🟢 **[Certain]** with hard evidence, 🟡 **[Likely]** for a strong inference, 🔴 **[Guessing]** when filling a gap. Use APA references for outside sources. Point out better options. Any length is fine, but don't repeat things at the end. Say plainly what was not tested, and what the owner has to try.
+- **Public repository:** never commit signing keys, real names, email addresses or real notes. Test data is made up.
+- **Keys:** the signing key stays the same for good, or installed copies can't update.
+- **Sessions:** start a new one for each batch of work, named after it, such as "Launcher 1.16: checklists on PC", in the **CLI apps** environment.
+- **Shared notes file:** its rules are in `notes-format/` in `plulse/cli-launcher`. Change them there first.
+
+## Turned down
+
+Don't suggest these again: lock screen work, a job timer, a calendar page, preset routines, a tasks page in the home panel, KDE Connect, and `site` and `tdv` commands.
 
 ## Always
 
 - No internet permission. The notes file goes through Android's file picker, and a cloud drive's own app moves it.
-- The repository is public. Never commit `release.jks`, `signing.properties` or `dist/`, real names, email addresses, or real notes. Test data is made up.
-- An installed app has to survive every update. `Store` only gains keys, `BUILD` only goes up, and the signing key stays the same.
+- Never commit `release.jks`, `signing.properties` or `dist/`.
+- An installed app has to survive every update. `Store` only gains keys, and `BUILD` only goes up.
 - `notes-format/` belongs here. The other apps follow it, so write a new detail there first, with cases in its `.json` files that every app tests, and tell the CLI Desktop session before it is released.
 - Ask before anything on the phone starts to need a new permission.
 
@@ -29,8 +41,8 @@ Needs JDK 21, Gradle 8.14 and Android SDK 36, with `ANDROID_HOME` set.
 ## Releasing
 
 1. Wait until the newest Test of `main` has passed on GitHub.
-2. `./release.sh 1.15.0 "What changed"`. It builds, writes `CHANGELOG.md`, commits and tags. The notes are what people read in Obtainium.
-3. Push `main`, not the tag: GitHub makes the tag. Then run the Release workflow. It tests again, signs with the `SIGNING_KEY` secret, checks the version and the key, and publishes.
+2. `./release.sh 1.15.0 "What changed"`. It writes `CHANGELOG.md`, commits and tags, and builds a copy in `dist/` if the signing files are here. The notes are what people read in Obtainium.
+3. Push `main`, not the tag: GitHub makes the tag. Then run the Release workflow. It tests if that is still needed, signs with the `SIGNING_KEY` secret, checks the version and the key, and publishes.
 4. Check that the release is the latest one, then tell the owner to update in Obtainium.
 
 To go back, `./undo.sh 1.14.1 1.15.1` releases old code as a new version.

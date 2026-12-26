@@ -7,11 +7,36 @@ permissions:
 concurrency: release
 
 jobs:
+  # Each change is tested once. A release itself only changes text, VERSION and BUILD, so what counts is the
+  # last commit that changed anything else. Tests only run here if that one has not passed them on main.
+  tested:
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      test: ${{ steps.look.outputs.test }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          C=$(git log -1 --format=%H -- . ':(exclude,glob)**/*.md' ':!VERSION' ':!BUILD')
+          N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$C&event=push&branch=main&status=success" --jq .total_count)
+          if [ "$N" -gt 0 ]; then echo "test=passed" >> "$GITHUB_OUTPUT"; echo "::notice::$C has already passed."; else echo "::notice::$C has not passed yet, so the tests run now."; fi
   test:
+    needs: tested
+    if: needs.tested.outputs.test != 'passed'
     uses: ./.github/workflows/test.yml
   release:
-    needs: test
-    if: github.ref == 'refs/heads/main'
+    needs: [tested, test]
+    # Said in full, since a job is otherwise left out when the one before it was.
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.tested.result == 'success' && (needs.tested.outputs.test == 'passed' || needs.test.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
