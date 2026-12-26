@@ -4,7 +4,7 @@ A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7
 
 - `app/src/main/java/local/clilauncher/`: `MainActivity` (home and prompt), `Drawer`, `Apps`, `Notes` (notifications, where `quiet <app>` folds an app into one line for all quiet apps), `Timer`, `CoverWidget` and `CoverActivity` (front screen widget and full page), `Store` (settings), `Logic` (sums, search, commands).
 - Install it with Obtainium and Shizuku. Play Protect blocks an app that reads notifications when it is installed from a plain download.
-- `Work.kt` there holds unit conversion, plate weight and reading times. `Steel.kt` holds steel sections, tapping drills and bolts. `answers/` has the cases and tables that all three apps are tested against, and where the numbers come from. `Shell.kt` holds the Shizuku commands.
+- `Work.kt` there holds unit conversion, plate weight and reading times. `Steel.kt` holds steel sections, tapping drills and bolts. `answers/` has the cases and tables that the apps are tested against, and where the numbers come from. `Shell.kt` holds the Shizuku commands.
 - `Sides.kt` there holds the two side panels: notes and tasks on the left, widgets on the right. The three middle buttons under the prompt run any command (`button 2 <command>`), and so do four on the front screen's full page (`front 2 <command>`).
 - `Pages.kt` there is the last box on the home screen, which holds favourites, Anki or both, and swipes between them. `Anki.kt` shows and grades the current card of a deck through AnkiDroid's own interface. In laptop mode it has the card above the fold and the keys below it. AnkiDroid gives out only the names of pictures and sounds, so they are read through Shizuku, or directly from an old style `AnkiDroid` folder with All files access.
 - `Notebook.kt` there holds notes and tasks, each with an id and the time it last changed, so that copies from two devices can be joined. `Repeat.kt` works out when a repeating task is due next, `Streak.kt` how many times in a row it was done and what is in the weekly review, and `Timer.kt` rings for tasks with a time. `Sync.kt` keeps them in step with one JSON file the user picks, such as in a cloud drive, and checks it on coming home and about once an hour. `notes-format/` has the rules of that file, which other apps share. The launcher itself never goes online.
@@ -24,4 +24,10 @@ To restore from the backup: `git clone cli-launcher-history.bundle cli-launcher`
 
 Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testFullDebugUnitTest` saves pictures to `app/build/shots`. GitHub runs them on every push, and also uses the app on a virtual phone (`phone/test.py`).
 
-Font: Hack, see `licences/Hack.md`.
+## Licence
+
+The code here is under the MIT licence, see `LICENSE.md`. Other people's parts keep their own:
+
+- The Hack font, also inside `design/mockup.html`: MIT and the Bitstream Vera licence, see `licences/Hack.md`.
+- Shizuku's library: MIT.
+- Android's `androidx` libraries, Kotlin's and the Gradle wrapper: Apache 2.0.
