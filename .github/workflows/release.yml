@@ -7,7 +7,10 @@ permissions:
 concurrency: release
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
   release:
+    needs: test
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -27,8 +30,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Test
-        run: ./gradlew testFullDebugUnitTest -ProbolectricRepo=https://maven-central.storage-download.googleapis.com/maven2
       - name: Build and sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}

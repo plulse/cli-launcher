@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk>
+It covers what the other tests can't, because it needs a real Android: alarms with the screen off, the
+hourly check of the notes file, a restart, the clock's time zone and what is left after a crash.
+Pictures go to phone/shots. Everything on the phone is made up."""
+import json, os, re, subprocess, sys, time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+APP = 'local.clilauncher'
+ADB = os.path.join(os.environ['ANDROID_HOME'], 'platform-tools', 'adb')
+SHOTS = Path(__file__).parent / 'shots'
+FILE = '/sdcard/Download/cli-notes.json'
+
+def adb(*a, ok=True):
+    r = subprocess.run([ADB, *a], capture_output=True, text=True, timeout=120)
+    if ok and r.returncode: raise AssertionError(f'{a}: {r.stdout}{r.stderr}')
+    return r.stdout
+def sh(c, ok=True): return adb('shell', c, ok=ok)
+
+def screen():
+    """Everything on the screen, as (text, x, y)."""
+    for _ in range(5):
+        x = adb('exec-out', 'uiautomator dump /dev/tty', ok=False)
+        if '</hierarchy>' in x: break
+        time.sleep(1)
+    out = []
+    for n in ET.fromstring(x[x.index('<?xml'):x.index('</hierarchy>') + 12]).iter('node'):
+        a, b, c, d = map(int, re.findall(r'-?\d+', n.get('bounds')))
+        for t in {n.get('text'), n.get('content-desc')}:
+            if t: out.append((t, (a + c) // 2, (b + d) // 2))
+    return out
+
+def wait(what, f, seconds=20):
+    end = time.time() + seconds
+    while True:
+        v = f()
+        if v: return v
+        if time.time() > end:
+            raise AssertionError(f'{what}. On the screen: {[t for t, _, _ in screen()]}')
+        time.sleep(1)
+def see(t, seconds=20): return wait(f'"{t}" was not shown', lambda: next((n for n in screen() if t.lower() in n[0].lower()), None), seconds)
+def tap(t, seconds=20):
+    _, x, y = see(t, seconds); sh(f'input tap {x} {y}'); time.sleep(1)
+def shot(name):
+    SHOTS.mkdir(exist_ok=True)
+    # From outside the phone, because its own screencap crashes on emulator 37.3.
+    adb('emu', 'screenrecord', 'screenshot', str((SHOTS / f'{name}.png').absolute()), ok=False)
+
+def home(): sh('input keyevent HOME'); time.sleep(1)
+def run(q):
+    home(); tap('app or command'); sh("input text '%s'" % q.replace(' ', '%s')); sh('input keyevent ENTER'); time.sleep(1)
+def notified(t): return t in sh('dumpsys notification --noredact | grep -F "android.title="', ok=False)
+def off(): sh('input keyevent SLEEP')
+def on(): sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(1)
+def dues():
+    """When the launcher's next alarm for a task is set, in milliseconds."""
+    d = sh('dumpsys alarm'); return sorted({int(m) for m in re.findall(r'\bAlarm\{\S+ type 0 origWhen (\d+) [^}]*local\.clilauncher\}\s+tag=\S*DueReceiver', d)})
+
+def install(apk):
+    """install it and make it the home screen"""
+    adb('install', '-r', '-g', apk); sh(f'cmd role add-role-holder android.app.role.HOME {APP}')
+    sh('settings put global auto_time_zone 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed; settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
+    home(); see('app or command'); assert APP in sh('dumpsys activity activities | grep -m1 -i resumedactivity'); shot('home')
+
+def reminder():
+    """a reminder is a task, and rings with the screen off"""
+    run('remind 1m tea'); see(': tea'); assert dues(), sh('dumpsys alarm | grep -B1 -A3 DueReceiver'); off()
+    wait('the reminder did not ring', lambda: notified('tea'), 100); on()
+    sh('cmd statusbar expand-notifications'); see('due now'); shot('notification')
+    if not any(t.lower() == 'done' for t, _, _ in screen()): tap('Expand')
+    tap('done'); wait('it was still there after done', lambda: not notified('tea')); sh('cmd statusbar collapse')
+    run('done'); see('[x] tea'); shot('done')
+
+def zone():
+    """a due time follows the time zone"""
+    sh('cmd alarm set-timezone Australia/Brisbane'); run('task toolbox tomorrow 2pm'); before = wait('no alarm', dues)[0]
+    sh('cmd alarm set-timezone Asia/Tokyo'); wait('the alarm did not move', lambda: dues() == [before + 3600_000], 30)
+    sh('cmd alarm set-timezone Australia/Brisbane'); wait('the alarm did not move back', lambda: dues() == [before], 30)
+
+def file():
+    """the notes are kept in a file"""
+    run('options notes'); tap('new file'); see('save'); shot('picker'); tap('save'); see('saved, checked', 60); shot('saved')
+    assert {i['text'] for i in json.loads(sh(f'cat {FILE}'))['items']} >= {'tea', 'toolbox'}, sh(f'cat {FILE}')
+
+def computer():
+    """a change from the computer rings without opening the launcher"""
+    notes = json.loads(sh(f'cat {FILE}')); sh('am start -a android.settings.SETTINGS'); off()
+    now = int(sh('date +%s')); due = sh(f'date -d @{now - now % 60} +%Y-%m-%dT%H:%M').strip()
+    notes['items'].append(dict(id='from-the-computer', kind='task', text='order plate', done=False, made=notes['items'][-1]['made'] + 1, changed=(now - 600) * 1000, deleted=False, due=due))
+    Path('notes.json').write_text(json.dumps(notes)); adb('push', 'notes.json', '/data/local/tmp/notes.json'); sh(f'cat /data/local/tmp/notes.json > {FILE}'); assert not notified('order plate')
+    sh(f'cmd jobscheduler run -f {APP} 1'); wait('the hourly check did not find it', lambda: notified('order plate'), 60)
+
+def restart():
+    """everything is still there after a restart"""
+    adb('reboot'); time.sleep(5); adb('wait-for-device'); wait('it did not start again', lambda: sh('getprop sys.boot_completed', ok=False).strip() == '1', 240)
+    time.sleep(10); on(); home(); see('app or command', 60); assert wait('no alarm after the restart', dues, 30)
+    assert 'NotesJob' in sh(f'dumpsys jobscheduler {APP}'), 'the hourly check is not set'
+    run('search toolbox'); see('[ ] toolbox'); shot('search')
+
+def crash():
+    """a crash is in the log"""
+    sh(f'am crash {APP}'); time.sleep(4)
+    # Android forgets which home app was chosen when it crashes, and asks again. This is the answer.
+    wait('the home app could not be set', lambda: 'Success' in sh(f'cmd package set-home-activity {APP}/.MainActivity', ok=False), 60)
+    sh('input keyevent HOME', ok=False); see('app or command', 90)
+    run('log'); see('stopped: '); shot('log')
+
+def main(apk):
+    failed = []
+    for f in [lambda: install(apk), reminder, zone, file, computer, restart, crash]:
+        name = f.__doc__ or install.__doc__; start = time.time()
+        try: f(); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
+        # Each part starts from the home screen, so the rest can still be tried.
+        except Exception as e: failed.append(name); shot(f'failed-{len(failed)}'); print(f'[ ] {name}\n    {str(e)[:1500]}', flush=True); sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse', ok=False)
+        if f.__doc__ is None and failed: break
+    if failed: print(sh('logcat -b crash -d | grep -E "FATAL|Process: |Abort message|Fatal signal" | tail -20', ok=False)); print(sh(f'dumpsys jobscheduler {APP} | head -60', ok=False)); print([(f.name, f.stat().st_size) for f in SHOTS.glob('*.png')]); print(sh('logcat -d -t 4000 | grep -E "FATAL|AndroidRuntime|clilauncher" | tail -40', ok=False)); sys.exit(f'{len(failed)} did not work.')
+    print('All of it works. Pictures:', *(f'{f.name} {f.stat().st_size // 1024} KB' for f in sorted(SHOTS.glob('*.png'))))
+
+if __name__ == '__main__': main(sys.argv[1])

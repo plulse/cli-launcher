@@ -4,3 +4,8 @@ dist/
 local.properties
 *.jks
 signing.properties
+phone/shots/
+emulator.txt
+notes.json
+build.txt
+__pycache__/

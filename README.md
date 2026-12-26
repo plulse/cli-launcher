@@ -7,12 +7,13 @@ A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7
 - `Work.kt` there holds unit conversion, plate weight and reading times. `Shell.kt` holds the Shizuku commands.
 - `Sides.kt` there holds the two side panels: notes and tasks on the left, widgets on the right. The three middle buttons under the prompt run any command (`button 2 <command>`), and so do four on the front screen's full page (`front 2 <command>`).
 - `Pages.kt` there is the last box on the home screen, which holds favourites, Anki or both, and swipes between them. `Anki.kt` shows and grades the current card of a deck through AnkiDroid's own interface. AnkiDroid gives out only the names of pictures and sounds, so they are read through Shizuku, or directly from an old style `AnkiDroid` folder with All files access.
-- `Notebook.kt` there holds notes and tasks, each with an id and the time it last changed, so that copies from two devices can be joined. `Sync.kt` keeps them in step with one JSON file the user picks, such as in a cloud drive. The launcher itself never goes online.
-- `Gear.kt` there reads the batteries of connected Bluetooth devices. `Backup.kt` saves the settings to a file and checks one before using it. Routines (`routine <word> = <command>, <command>`) and replies to notifications are in `MainActivity`, and `Booking` in `Work.kt` reads the day and time of `event`.
+- `Notebook.kt` there holds notes and tasks, each with an id and the time it last changed, so that copies from two devices can be joined. `Repeat.kt` works out when a repeating task is due next, and `Timer.kt` rings for tasks with a time. `Sync.kt` keeps them in step with one JSON file the user picks, such as in a cloud drive, and checks it on coming home and about once an hour. `notes-format/` has the rules of that file, which other apps share. The launcher itself never goes online.
+- `Gear.kt` there reads the batteries of connected Bluetooth devices. `Backup.kt` saves the settings to a file and checks one before using it. Routines (`routine <word> = <command>, <command>`), lists (`list <word> = <task>, <task>`) and replies to notifications are in `MainActivity`, and `Booking` in `Work.kt` reads the day and time of `event`.
 - `Beyond.kt` there holds what shows outside the launcher: the prompt over other apps (as the digital assistant), four pull-down tiles (`tile 1 <command>`), the text menu and share targets, the live wallpaper and the screen saver. Text from other apps is kept or read for sizes and dates, never run.
+- `Faults.kt` there writes down crashes for the `log` command. They stay on the phone.
 - `Extras.kt` there holds the background picture and music controls.
 - `design/mockup.html`: the design it was built from. Earlier versions are in the git history.
-- `./release.sh 1.0.1 "What changed"`: test, build, commit and tag.
+- `./release.sh 1.0.1 "What changed"`: build, commit and tag, once GitHub has tested the commit.
 - Version numbers go up by 0.1 for new features and by 0.0.1 for fixes. `release.sh` refuses anything else.
 - `./undo.sh 1.1.0 1.2.1`: release the code of 1.1.0 again as 1.2.1.
 - To publish: push `main`, then in GitHub open Actions > Release > Run workflow. It needs the `SIGNING_KEY` secret, which is `tar cz release.jks signing.properties | base64 -w0`.
@@ -21,6 +22,6 @@ Android won't install a lower build number over a higher one, or an APK signed w
 
 To restore from the backup: `git clone cli-launcher-history.bundle cli-launcher`, then put the two signing files in it.
 
-Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testFullDebugUnitTest` saves pictures to `app/build/shots`.
+Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testFullDebugUnitTest` saves pictures to `app/build/shots`. GitHub runs them on every push, and also uses the app on a virtual phone (`phone/test.py`).
 
 Font: Hack, see `licences/Hack.md`.

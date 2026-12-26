@@ -1001,7 +1001,7 @@ open class MainActivity : Activity() {
     }
 
     /** Open tasks, notes, then ticked tasks that have every word. */
-    private fun wanted(q: String) = Notebook(store).let { b -> (b.tasks + b.notes).filter { Notebook.matches(it.text, q) }.sortedBy { if (it.note) 1 else if (it.ticked(LocalDate.now())) 2 else 0 } }
+    private fun wanted(q: String) = Notebook(store).items.let { l -> (Notebook.live(l, false) + Notebook.live(l, true)).filter { Notebook.matches(it.text, q) }.sortedBy { if (it.note) 1 else if (it.ticked(LocalDate.now())) 2 else 0 } }
 
     private fun finish(then: () -> Unit) { prompt.setText(""); then() }
 

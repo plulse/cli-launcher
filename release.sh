@@ -1,5 +1,6 @@
 #!/bin/sh
-# Test, build, commit and tag a release:  ./release.sh 1.0.1 "What changed"
+# Build, commit and tag a release:  ./release.sh 1.0.1 "What changed"
+# The tests are not run here. GitHub runs them on every push, and again before it publishes.
 set -eu
 cd "$(dirname "$0")"
 V=${1:?version, such as 1.0.1}; NOTES=${2:?what changed}
@@ -14,9 +15,14 @@ case "$V" in "$X.$((Y + 1)).0" | "$X.$Y.$((Z + 1))") ;; *) echo "After $LAST com
 [ -f signing.properties ] || { echo "signing.properties is missing. Restore the signing key backup first: an APK signed with a new key can't update the installed app."; exit 1; }
 B=$(($(git log --all --format= -p -- BUILD | sed -n 's/^+\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1) + 1))
 git add -A && git diff --cached --quiet || git commit -qm "$NOTES"
+# Set UNTESTED=1 to go on anyway: the release workflow still won't publish anything that fails.
+if [ -z "${UNTESTED:-}" ]; then
+  T=$(gh api "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=main&event=push&per_page=1" --jq '.workflow_runs[0].conclusion' 2>/dev/null || true)
+  [ "$T" = success ] || { echo "The newest Test of main on GitHub has not passed. Push, wait for Test, then try again."; exit 1; }
+fi
 echo "$V" > VERSION; echo "$B" > BUILD
 printf '## %s (build %s), %s\n%s\n\n' "$V" "$B" "$(date +%F)" "$NOTES" | cat - CHANGELOG.md > CHANGELOG.new
-if ! gradle -q --parallel --configuration-cache testFullDebugUnitTest assembleFullRelease; then rm CHANGELOG.new; git checkout -q VERSION BUILD; echo "Not released: tests or build failed."; exit 1; fi
+if ! gradle -q --parallel --configuration-cache assembleFullRelease; then rm CHANGELOG.new; git checkout -q VERSION BUILD; echo "Not released: the build failed."; exit 1; fi
 mv CHANGELOG.new CHANGELOG.md
 mkdir -p dist && cp app/build/outputs/apk/full/release/app-full-release.apk "dist/cli-launcher-$V-full.apk"
 git add -A && git commit -qm "Release $V" ${TRAILER:+-m "$TRAILER"} && git tag -a "v$V" -m "$NOTES"

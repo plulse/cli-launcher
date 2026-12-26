@@ -1,0 +1,56 @@
+# Tests every push that changes more than text. Release uses it too, so nothing is published without passing.
+name: Test
+on:
+  push:
+    branches: ['**']
+    # A release only changes these, and the Release workflow runs the tests itself.
+    paths-ignore: ['**.md', VERSION, BUILD]
+  pull_request:
+  workflow_call:
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: ./gradlew testFullDebugUnitTest -ProbolectricRepo=https://maven-central.storage-download.googleapis.com/maven2
+  phone:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 21
+      # Releases before 1.15.0 don't have this test, and undo.sh can bring them back.
+      - id: has
+        run: '[ ! -f phone/test.py ] || echo test=yes >> "$GITHUB_OUTPUT"'
+      - name: Build the app and start the phone
+        if: steps.has.outputs.test
+        timeout-minutes: 14
+        run: |
+          ./gradlew assembleFullDebug > build.txt 2>&1 || { tail -50 build.txt; exit 1; }
+          ./gradlew --stop > /dev/null
+          phone/start.sh
+      - if: steps.has.outputs.test
+        run: python3 phone/test.py app/build/outputs/apk/full/debug/app-full-debug.apk
+      - if: failure() && steps.has.outputs.test
+        run: mkdir -p phone/shots; $ANDROID_HOME/platform-tools/adb logcat -d -t 3000 > phone/shots/logcat.txt; cp emulator.txt phone/shots/ || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: phone-pictures
+          path: phone/shots
+          if-no-files-found: ignore
