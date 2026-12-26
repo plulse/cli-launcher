@@ -1,3 +1,6 @@
+## 1.12.1 (build 20), 2026-12-26
+Keeps details in the notes file that a newer app wrote, ready for the desktop app
+
 ## 1.12.0 (build 19), 2026-12-25
 Options sorted into six pages, back goes up one level, and options <page> goes straight to one
 
