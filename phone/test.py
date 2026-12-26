@@ -66,7 +66,8 @@ def install(apk):
 def reminder():
     """a reminder is a task, and rings with the screen off"""
     run('remind 1m tea'); see(': tea'); assert dues(), sh('dumpsys alarm | grep -B1 -A3 DueReceiver'); off()
-    wait('the reminder did not ring', lambda: notified('tea'), 100); on()
+    # Rounded up to a whole minute, so 1m can take almost two.
+    wait('the reminder did not ring', lambda: notified('tea'), 150); on()
     sh('cmd statusbar expand-notifications'); see('due now'); shot('notification')
     if not any(t.lower() == 'done' for t, _, _ in screen()): tap('Expand')
     tap('done'); wait('it was still there after done', lambda: not notified('tea')); sh('cmd statusbar collapse')
