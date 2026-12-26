@@ -1,3 +1,6 @@
+## 1.14.1 (build 23), 2026-12-26
+A repeating task stays ticked for the rest of the day, so it can't be done twice by accident. Tapping it again unticks it.
+
 ## 1.14.0 (build 22), 2026-12-26
 Tasks can repeat, such as: task timesheet every fri 3pm. Ticking one moves it to its next date, with an undo. Notifications for tasks that are due have two buttons, done and in 1 hour.
 
