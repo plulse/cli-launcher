@@ -166,7 +166,8 @@ sealed interface Cmd {
             "look" to listOf("look", "background", "picture", "transparency", "icons", "app icons"), "home" to listOf("home", "home screen", "bluetooth", "favourites"),
             "panel" to listOf("panel", "home panel", "anki"), "buttons" to listOf("buttons", "button"), "front" to listOf("front", "front screen"), "tiles" to listOf("tiles", "tile"),
             "apps" to listOf("apps", "other apps", "assistant", "wallpaper", "screen saver"), "menus" to listOf("menus", "menu", "share"),
-            "notes" to listOf("notes", "notes file", "notes + backup"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"))
+            "notes" to listOf("notes", "notes file", "notes + backup"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"),
+            "licences" to listOf("licences", "licenses", "licence", "license"))
 
         /** Reads "<word> = <one>, <two>", or gives back null. */
         private fun named(rest: String): Pair<String, List<String>>? {

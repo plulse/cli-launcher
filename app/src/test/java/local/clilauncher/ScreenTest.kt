@@ -129,6 +129,14 @@ class ScreenTest : Screen() {
         assertEquals(listOf("n0"), NoteListener.pick(listOf(sbn(0, true))).map { it.title })
     }
 
+    @Test fun licencesOfEveryPart() {
+        type("options"); tap("licences"); shot("licences")
+        for ((part, words) in listOf("CLI Launcher" to "Copyright (c) 2026 plulse", "Hack font" to "Bitstream Vera", "Shizuku API" to "Copyright (c) Rikka", "Android and Kotlin libraries" to "Version 2.0, January 2004")) {
+            tap(part); val t = texts(); if (part == "Hack font") shot("licence"); assertTrue("$t", t.any { words in it }); assertTrue("$t", t.any { "AS IS" in it }); tap("< licences")
+        }
+        tap("< options"); type("options licenses"); assertTrue("${texts()}", "Hack font" in texts())
+    }
+
     @Test fun quietAppsFoldIntoOneLine() {
         assertTrue(type("quiet").startsWith("No quiet apps")); assertEquals("messages is not quiet.", type("loud messages")); assertTrue(type("quiet zzz").startsWith("Not found"))
         assertTrue(type("quiet outlook").startsWith("outlook is quiet")); var t = texts(); shot("quiet"); assertTrue("$t", t.containsAll(listOf("messages", "+ quiet", "outlook 2"))); assertFalse("$t", "Sample: quote" in t)

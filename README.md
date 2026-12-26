@@ -26,8 +26,8 @@ Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need
 
 ## Licence
 
-The code here is under the MIT licence, see `LICENSE.md`. Other people's parts keep their own:
+The code here is under the MIT licence, see `LICENSE.md`. Other people's parts keep their own, and the app shows them all under options > licences:
 
 - The Hack font, also inside `design/mockup.html`: MIT and the Bitstream Vera licence, see `licences/Hack.md`.
-- Shizuku's library: MIT.
-- Android's `androidx` libraries, Kotlin's and the Gradle wrapper: Apache 2.0.
+- Shizuku's library: MIT, see `licences/MIT.md`.
+- Android's `androidx` libraries, Kotlin's and the Gradle wrapper: Apache 2.0, see `licences/Apache-2.0.md`.

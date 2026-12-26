@@ -579,7 +579,7 @@ open class MainActivity : Activity() {
         if (floating) { goHome("options $page".trim()); return }
         when (page) {
             "look" -> look(); "home" -> homeOptions(); "panel" -> choosePages(); "buttons" -> buttonOptions(); "front" -> chooseWhich(frontSlots); "tiles" -> chooseWhich(tileSlots)
-            "apps" -> beyond(); "menus" -> menus(); "notes" -> notesFile(); "backup" -> backupPanel(); "routines" -> routines(); "lists" -> lists()
+            "apps" -> beyond(); "menus" -> menus(); "notes" -> notesFile(); "backup" -> backupPanel(); "routines" -> routines(); "lists" -> lists(); "licences" -> licences()
             else -> {
                 say {
                     it.addView(text("options, version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}", DIM))
@@ -591,10 +591,23 @@ open class MainActivity : Activity() {
                     it.addView(row("notes + backup", store.syncName.ifEmpty { "off" }) { saving() })
                     it.addView(row("routines", store.routines.keys.sorted().joinToString(", ").ifEmpty { "none" }) { routines() })
                     it.addView(row("lists", store.lists.keys.sorted().joinToString(", ").ifEmpty { "none" }) { lists() })
+                    it.addView(row("licences", "this app and its parts") { licences() })
                 }
                 up = { say {} }; showing = "options"
             }
         }
+    }
+
+    /** Every part and its terms. The words are the files in licences/, with the lines joined to fit any width. */
+    private fun licences(): Unit = sheet("licences", "options", { options() }) { o ->
+        fun part(name: String, terms: String, file: String, who: String = "") = o.addView(row(name, terms) {
+            val words = assets.open(file).bufferedReader().use { it.readText() }.trim().split(Regex("\\n\\s*\\n")).joinToString("\n\n") { p -> p.lines().joinToString(" ") { it.trim() }.trimStart('#', ' ') }
+            sheet("licence", "licences", { licences() }) { it.addView(text("$name, $terms")); it.addView(text(listOf(who, words).filter { w -> w.isNotEmpty() }.joinToString("\n\n"), DIM, 12f)) }
+        })
+        part("CLI Launcher", "MIT", "MIT.md", "Copyright (c) 2026 plulse")
+        part("Hack font", "MIT, Bitstream Vera", "Hack.md")
+        part("Shizuku API", "MIT", "MIT.md", "Copyright (c) Rikka, https://github.com/RikkaW")
+        part("Android and Kotlin libraries", "Apache 2.0", "Apache-2.0.md", "Copyright (c) The Android Open Source Project, JetBrains and the libraries' other authors")
     }
 
     private fun look(): Unit = sheet("look", "options", { options() }) {

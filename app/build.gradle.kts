@@ -25,6 +25,8 @@ android {
         versionCode = code
         versionName = name
     }
+    // The licences page shows these files, and every copy of the app has to carry them.
+    sourceSets["main"].assets.srcDir(rootProject.file("licences"))
     buildFeatures { buildConfig = true; aidl = true }
     signingConfigs {
         if (signing.isNotEmpty()) create("release") {
