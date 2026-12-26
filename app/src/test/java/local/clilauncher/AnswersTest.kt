@@ -34,9 +34,17 @@ class AnswersTest {
         assertEquals("$m: ${mm("spanner")} spanner" + (if (other.isEmpty()) "" else " ($other)") + ", ${mm("hole")} hole" + (if (b.has("structural hole") && mm("structural hole") != mm("hole")) " (structural ${mm("structural hole")})" else ""), Bolts.bolt(m))
     }
 
+    @Test fun everyInchThread() = all("inch").forEach { b ->
+        val s = b.getString("size"); val both = listOf("unc", "unf").map { "$s-${b.get(it)} ${it.uppercase()}: ${plain(b.get("$it drill"))} mm drill" }
+        assertEquals(both[0], Bolts.tap("$s unc")); assertEquals(both[1], Bolts.tap("$s-${b.get("unf")}")); assertEquals(both.joinToString(", "), Bolts.tap(s + if ('#' in s || '/' in s) "" else " in"))
+        val bolt = Bolts.bolt("$s unc")
+        if (!b.has("spanner")) assertEquals(null, bolt)
+        else assertTrue("$bolt", bolt!!.startsWith("$s in: ${b.getString("spanner")} in spanner" + (if (b.has("structural spanner")) " (structural ${b.getString("structural spanner")} in)" else "") + ", ${b.getString("hole")} in hole ("))
+    }
+
     @Test fun commands() {
         assertEquals(Cmd.Say("242.4 kg (310UB40.4, 40.4 kg/m)"), Cmd.parse("310ub40.4 6m")); assertEquals(Cmd.Say("242.4 kg (310UB40.4, 40.4 kg/m)"), Cmd.parse("Weight 310UB40.4 6m"))
-        assertEquals(Cmd.Say("M12 x 1.75: 10.2 mm drill"), Cmd.parse("Tap M12")); assertTrue(Cmd.parse("bolt m20") is Cmd.Say)
+        assertEquals(Cmd.Say("M12 x 1.75: 10.2 mm drill"), Cmd.parse("Tap M12")); assertTrue(Cmd.parse("bolt m20") is Cmd.Say); assertEquals(Cmd.Say("1/2-13 UNC: 10.8 mm drill"), Cmd.parse("Tap 1/2 UNC")); assertEquals(Cmd.Say("#10-32 UNF: 4.1 mm drill"), Cmd.parse("tap #10-32"))
         assertEquals(Cmd.Usage(Cmd.TAP), Cmd.parse("tap")); assertEquals(Cmd.Usage(Cmd.TAP), Cmd.parse("tap m13")); assertEquals(Cmd.Usage(Cmd.BOLT), Cmd.parse("bolt")); assertEquals(Cmd.Usage(Cmd.PLATE), Cmd.parse("weight 310ub40.4 cheese"))
         assertEquals(Cmd.Open("2400x1200x6"), Cmd.parse("2400x1200x6"))
     }

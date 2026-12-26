@@ -146,8 +146,8 @@ sealed interface Cmd {
 
     companion object {
         const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like. For a section: weight 310ub40.4 6m, or 200pfc, 100x50x3 rhs, 48.3x3.2 chs, 75x75x6 ea or 100x10 flat"
-        const val TAP = "tap m12, or tap m12x1.5 for a fine thread. M3 to M36"
-        const val BOLT = "bolt m12. M3 to M36"
+        const val TAP = "tap m12, tap m12x1.5, tap 1/2 unc or tap 10-32. M3 to M36, #4 to 1 1/2 in"
+        const val BOLT = "bolt m12 or bolt 1/2. M3 to M36, 1/4 to 1 1/2 in"
         const val CLEAR = "transparency 0 to 100, or transparency sidebars 0 to 100"
         const val ALARM = "alarm 6:30, or alarm 6pm"
         const val ROUTINE = "routine <word> = <command>, <command>. Use ; between them if one has a comma in it"

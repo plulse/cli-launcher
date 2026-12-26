@@ -1368,6 +1368,7 @@ open class MainActivity : Activity() {
             310ub40.4 6m x4      steel by the metre: ub, uc, pfc
             100x50x3 rhs 6m      also shs, chs, ea, ua, flat
             tap m12, bolt m12    drill, spanner and hole
+            tap 1/2 unc          or unf, and bolt 1/2
             timer 10, timer off
             alarm 6:30
             remind 3pm <what>    adds a task that rings
