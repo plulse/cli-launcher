@@ -268,7 +268,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         val i = (all + every).find { it.id == e } ?: return
         // It only moves among its own kind: past a pinned or a ticked one it would spring back.
         val near = (if (i.note) notes else tasks).filter { it.pinned == i.pinned && it.done == i.done }; val at = near.indexOfFirst { it.id == e }
-        fun move(by: Int) { near.getOrNull(at + by)?.let { if (at >= 0) book.swap(i, it) }; refresh() }
+        fun move(by: Int) { book.move(near, at, at + by); refresh() }
         fill(tools, listOfNotNull(if (i.note) null else a.button("due", dating) { dating = !dating; box.setText(if (dating) "" else i.text); box.setSelection(box.length()); refresh() },
             a.button(if (i.pinned) "unpin" else "pin") { book.pin(i.id); refresh() }, a.button("up") { move(-1) }, a.button("down") { move(1) }))
         tools.setPadding(0, 0, 0, a.dp(6))

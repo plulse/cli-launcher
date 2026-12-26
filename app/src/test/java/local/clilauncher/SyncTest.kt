@@ -68,6 +68,16 @@ class SyncTest {
         for (i in 0 until all.length()) all.getJSONObject(i).let { c -> val want = c.getJSONArray("shown"); assertEquals(c.getString("name"), (0 until want.length()).map { want.getString(it) }, Notebook.live(Notebook.parse("{\"app\":\"cli-notes\",\"version\":1,\"items\":${c.getJSONArray("items")}}"), false).map { it.id }) }
     }
 
+    @Test fun sharedMoves() {
+        val all = org.json.JSONArray(File("../notes-format/moves.json").readText()); fun nums(a: org.json.JSONArray) = (0 until a.length()).map { a.getLong(it) }
+        for (i in 0 until all.length()) all.getJSONObject(i).let { c ->
+            val name = c.getString("name"); val was = nums(c.getJSONArray("places")).mapIndexed { k, p -> Item("$k", false, "$k", false, p, 1) }; val from = c.getInt("from"); val to = c.getInt("to")
+            store.saveItems(was); Notebook(store).move(was, from, to); val now = Notebook(store).tasks
+            assertEquals(name, nums(c.getJSONArray("result")), now.map { it.place }); assertEquals(name, was.map { it.id }.toMutableList().apply { add(to, removeAt(from)) }, now.map { it.id })
+            now.forEach { n -> assertEquals("$name: only what moved counts as changed", n.place != was.first { it.id == n.id }.place, n.changed != 1L) }
+        }
+    }
+
     @Test fun unknownDetailsSurviveThePhone() {
         val due = Item("a", false, "order plate", false, 1, 5, extra = """{"due":"2027-01-05","tags":["work",2]}""")
         Cloud.file.writeText(Notebook.write(listOf(due))); assertEquals("written and read the same", listOf(due), cloud())

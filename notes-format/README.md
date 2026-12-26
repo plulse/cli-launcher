@@ -43,9 +43,17 @@ The launcher reads and writes these from 1.13.0.
 | `pinned` | both | `true`. Taken away when it is unpinned. |
 | `place` | both | A whole number that takes over from `made` in the order below. Taken as `made` when missing. |
 
-A detail that can't be read counts as missing, but stays in the file. Leave out a detail rather than writing `null` or an empty text.
+A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:00:00Z"`, counts as missing, but stays in the file. Leave out a detail rather than writing `null` or an empty text.
 
-**Order.** Pinned items first, then by `place`, then by `id`. Ticked tasks may be shown after the others. To swap two neighbours, give each the `place` of the other. To drop an item between two others, give it a number between theirs. `shown.json` has examples.
+**Order.** Pinned items first, then by `place`, then by `id`. Ticked tasks may be shown after the others.
+
+To move an item, change only that item where possible, since a change to its neighbours could beat an edit of them on another device:
+
+- Between two others: the number halfway between their places, rounded down. Before the first: its place less 1000. After the last: its place plus 1000.
+- With no whole number free between them: the place before plus 1. Then each item after it whose place is not higher than the one before it gets that one plus 1, stopping at the first that is.
+- Neighbours are the ones it is shown among: pinned with pinned, and ticked with ticked if those are shown apart.
+
+`shown.json` has examples of the order. `moves.json` has moves: `places` as shown before, and `result` as shown after.
 
 **Lines.** `text` may hold line breaks (`\n`) in notes. An app that edits a note keeps them. A task is one line.
 

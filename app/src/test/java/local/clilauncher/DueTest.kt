@@ -21,7 +21,7 @@ class DueTest : Screen() {
         assertEquals("order plate|2027-01-01T14:00", s("order plate fri 2pm").replace("2026-12-25T14:00", "2027-01-01T14:00")); assertEquals("order plate|2026-12-25T14:00", s("order plate fri 2pm"))
         assertEquals("order plate|2027-01-12", s("order plate 12 jan")); assertEquals("ring Sample|2026-12-26", s("ring Sample tomorrow")); assertEquals("pay|2027-03-04", s("pay due 4/3")); assertEquals("call|2026-12-25T15:30", s("call at 3:30pm"))
         listOf("order 3/4 plate", "fit bolts 3/4", "rod 6.30", "order 6 mm plate", "monday", "fri 2pm meeting notes").forEach { assertEquals("$it|", s(it)) }
-        assertEquals("today", 0, Due.read("2026-12-25")!!.words(now).indexOf("due today")); assertEquals("overdue, yesterday 09:00", Due.read("2026-12-24T09:00")!!.words(now)); assertEquals("due tue 12 jan 2027", Due.read("2027-01-12")!!.words(now)); assertNull(Due.read("soon"))
+        assertEquals("today", 0, Due.read("2026-12-25")!!.words(now).indexOf("due today")); assertEquals("overdue, yesterday 09:00", Due.read("2026-12-24T09:00")!!.words(now)); assertEquals("due tue 12 jan 2027", Due.read("2027-01-12")!!.words(now)); listOf("soon", "2027-02-30", "2027-01-05T14:00:00Z", "2027-02-30T10:00").forEach { assertNull(it, Due.read(it)) }
         assertEquals(setOf("#work", "#site-2"), Notebook.tags("#Work bolts #6 a#b #site-2"))
     }
 

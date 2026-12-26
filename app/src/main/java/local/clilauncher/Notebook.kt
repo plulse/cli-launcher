@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.ResolverStyle
 import java.util.UUID
 
 /** One note or task. [made] keeps its place in the list, [changed] decides which copy wins, and [gone] remembers a deletion.
@@ -12,10 +13,10 @@ import java.util.UUID
 data class Item(val id: String, val note: Boolean, val text: String, val done: Boolean, val made: Long, val changed: Long, val gone: Boolean = false, val extra: String = "") {
     private val more by lazy { runCatching { JSONObject(extra) }.getOrDefault(JSONObject()) }
     /** When a task is due, as written in the file, or null. */
-    val due: Due? get() = Due.read(more.optString("due"))
-    val pinned get() = more.optBoolean("pinned")
+    val due: Due? get() = (more.opt("due") as? String)?.let { Due.read(it) }
+    val pinned get() = more.opt("pinned") == true
     /** Where it is shown. Without one it goes by when it was made. */
-    val place get() = more.optLong("place", made)
+    val place get() = when (val p = more.opt("place")) { is Int -> p.toLong(); is Long -> p; else -> made }
     /** With one detail changed, or taken away when [v] is null. The rest stays, whoever wrote it. */
     fun with(k: String, v: Any?): Item {
         val o = JSONObject(extra.ifEmpty { "{}" }); if (v == null) o.remove(k) else o.put(k, v)
@@ -35,7 +36,8 @@ data class Due(val at: LocalDateTime, val timed: Boolean) {
     }
 
     companion object {
-        fun read(s: String): Due? = runCatching { if ('T' in s) Due(LocalDateTime.parse(s.take(16)), true) else Due(LocalDate.parse(s).atStartOfDay(), false) }.getOrNull()
+        private val MINUTE = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm").withResolverStyle(ResolverStyle.STRICT)
+        fun read(s: String): Due? = runCatching { if ('T' in s) Due(LocalDateTime.parse(s, MINUTE), true) else Due(LocalDate.parse(s).atStartOfDay(), false) }.getOrNull()
 
         /** Reads a day or time that is all of [s], such as "fri 2pm". */
         fun typed(s: String, now: LocalDateTime): Due? = Booking.read("$s x", now)?.takeIf { it.what == "x" }?.let { Due(it.start, it.end != null) }
@@ -72,8 +74,16 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     fun add(note: Boolean, text: String, due: Due? = null) { val l = items; save(l + fresh(l, note, Task(false, text)).with("due", due?.toString())) }
     fun due(id: String, d: Due?) = change(setOf(id)) { it.with("due", d?.toString()) }
     fun pin(id: String) = change(setOf(id)) { it.with("pinned", if (it.pinned) null else true) }
-    /** Moves [a] to the other side of its neighbour [b]. */
-    fun swap(a: Item, b: Item) { val same = a.place == b.place; val down = shown.compare(a, b) < 0; change(setOf(a.id, b.id)) { it.with("place", if (it.id == b.id) a.place else if (!same) b.place else b.place + if (down) 1 else -1) } }
+    /** Moves the item at [from] to [to] in [l], as it is shown. Only that item changes unless its new neighbours leave no number free, because a change here can beat an edit of the same item elsewhere. */
+    fun move(l: List<Item>, from: Int, to: Int) {
+        if (from == to || from !in l.indices || to !in l.indices) return
+        val rest = l.toMutableList(); val i = rest.removeAt(from)
+        val before = rest.getOrNull(to - 1)?.place; val after = rest.getOrNull(to)?.place
+        val new = HashMap<String, Long>()
+        if (before == null) new[i.id] = after!! - GAP else if (after == null) new[i.id] = before + GAP else if (after - before > 1) new[i.id] = before + (after - before) / 2
+        else { var last = before + 1; new[i.id] = last; for (x in rest.drop(to)) { if (x.place > last) break; new[x.id] = ++last } }
+        change(new.keys) { it.with("place", new.getValue(it.id)) }
+    }
     fun edit(id: String, text: String) = change(setOf(id)) { it.copy(text = text, gone = false) }
     fun tick(id: String) = change(setOf(id)) { it.copy(done = !it.done) }
     /** The words and details go too: only the fact that it was deleted is kept. */
@@ -111,6 +121,7 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     }
 
     companion object {
+        private const val GAP = 1000L
         private const val YEAR = 366L * 24 * 60 * 60 * 1000
         private val OURS = Regex("^\\s*\\{\\s*\"app\"\\s*:\\s*\"cli-notes\"")
         private val order = compareBy<Item>({ it.made }, { it.id })
