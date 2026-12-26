@@ -1,3 +1,6 @@
+## 1.15.0 (build 24), 2026-12-26
+The phone notices changes from the PC by itself, about every hour and when you come back to the home screen. remind now adds a task that syncs, and old reminders move over. Due times follow the time zone. Tasks can repeat on chosen days, such as every mon wed fri. New commands: search, done, list and log.
+
 ## 1.14.1 (build 23), 2026-12-26
 A repeating task stays ticked for the rest of the day, so it can't be done twice by accident. Tapping it again unticks it.
 
