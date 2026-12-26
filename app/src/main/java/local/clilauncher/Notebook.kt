@@ -2,10 +2,13 @@ package local.clilauncher
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
+import java.time.temporal.ChronoUnit
 import java.util.UUID
 
 /** One note or task. [made] keeps its place in the list, [changed] decides which copy wins, and [gone] remembers a deletion.
@@ -23,6 +26,20 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
     /** A repeating one that was ticked today stays ticked until tomorrow, unless it has caught up only as far as today. */
     fun resting(today: LocalDate) = repeat != null && last?.get(0)?.at?.toLocalDate() == today && due!!.at.toLocalDate() > today
     fun ticked(today: LocalDate) = done || resting(today)
+    /** The days it was ticked, oldest first. */
+    private val finished: List<LocalDate> get() = (more.opt("finished") as? JSONArray)?.let { a -> (0 until a.length()).map { i -> (a.opt(i) as? String)?.let(Due::read)?.takeIf { !it.timed }?.at?.toLocalDate() ?: return emptyList() } } ?: emptyList()
+    /** The same, with what an app that doesn't write them down leaves to go by. */
+    val days: List<LocalDate> get() = if (note) emptyList() else finished.let { l ->
+        val known = listOfNotNull(if (repeat != null) last?.get(0)?.at?.toLocalDate() else null, if (done && l.isEmpty()) Instant.ofEpochMilli(changed).atZone(ZoneId.systemDefault()).toLocalDate() else null)
+        (l + known.filter { it !in l }.distinct()).sorted()
+    }
+    fun finished(day: LocalDate) = with("finished", JSONArray((finished + day).takeLast(MOST).map { it.toString() }))
+    /** Takes back the latest, or only if it was on [day]. */
+    fun unfinished(day: LocalDate? = null) = finished.let { l -> if (l.isEmpty() || day != null && l.last() != day) this else with("finished", if (l.size == 1) null else JSONArray(l.dropLast(1).map { it.toString() })) }
+    /** Its words, also after it was cleared away as done. */
+    val words get() = if (gone) more.opt("was") as? String else text
+    /** Cleared away as done. Unlike one that was deleted, what it was and when it was done stay known. */
+    fun cleared() = copy(text = "", done = false, gone = true, extra = "").with("was", text).with("finished", JSONArray(days.takeLast(MOST).map { it.toString() }))
     val pinned get() = more.opt("pinned") == true
     /** Where it is shown. Without one it goes by when it was made. */
     val place get() = when (val p = more.opt("place")) { is Int -> p.toLong(); is Long -> p; else -> made }
@@ -31,6 +48,8 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
         val o = JSONObject(extra.ifEmpty { "{}" }); if (v == null) o.remove(k) else o.put(k, v)
         return copy(extra = if (o.length() == 0) "" else JSONObject().apply { o.keys().asSequence().sorted().forEach { put(it, o.get(it)) } }.toString())
     }
+
+    private companion object { const val MOST = 100 }
 }
 
 /** A day, or a day and a time, wherever the phone happens to be. */
@@ -45,6 +64,8 @@ data class Due(val at: LocalDateTime, val timed: Boolean) {
     }
 
     companion object {
+        /** On a whole minute, and never early. */
+        fun minute(t: LocalDateTime) = Due(t.truncatedTo(ChronoUnit.MINUTES).let { if (it < t) it.plusMinutes(1) else it }, true)
         private val MINUTE = DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm").withResolverStyle(ResolverStyle.STRICT)
         fun read(s: String): Due? = runCatching { if ('T' in s) Due(LocalDateTime.parse(s, MINUTE), true) else Due(LocalDate.parse(s).atStartOfDay(), false) }.getOrNull()
 
@@ -80,7 +101,13 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     val notes get() = live(items, true)
     val tasks get() = live(items, false)
 
-    fun add(note: Boolean, text: String, due: Due? = null, repeat: Repeat? = null) { val l = items; save(l + fresh(l, note, Task(false, text)).timed(due, repeat, null)) }
+    fun add(note: Boolean, text: String, due: Due? = null, repeat: Repeat? = null) = add(note, listOf(Plan(text, due, repeat)))
+    /** Adds them all in one go, and gives back their ids. */
+    fun add(note: Boolean, plans: List<Plan>): List<String> {
+        val was = items; var l = was
+        plans.forEach { l = l + fresh(l, note, Task(false, it.text)).timed(it.due, it.repeat, null) }
+        save(l); return l.drop(was.size).map { it.id }
+    }
     private fun Item.timed(due: Due?, repeat: Repeat?, slot: Due?) = with("due", due?.toString()).with("repeat", repeat?.toString()).with("slot", slot?.toString()).with("last", null)
     fun plan(id: String, due: Due?, repeat: Repeat?) = change(setOf(id)) { it.timed(due, repeat, null) }
     /** Moves when it is due. If it repeats, only this one moves. */
@@ -101,13 +128,18 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     fun tick(id: String, at: LocalDateTime = LocalDateTime.now()): Due? {
         var next: Due? = null
         change(setOf(id)) { i -> val r = i.repeat; val was = i.last
-            if (i.done || r == null) i.copy(done = !i.done)
-            else if (i.resting(at.toLocalDate())) i.timed(was!![1], r, was.getOrNull(2))
-            else { next = r.next(i.due!!, i.slot, at); i.timed(next, r, null).with("last", JSONArray(listOfNotNull(at.toLocalDate(), i.due, i.slot).map { it.toString() })) } }
+            if (i.done) i.copy(done = false).unfinished()
+            else if (r == null) i.copy(done = true).finished(at.toLocalDate())
+            else if (i.resting(at.toLocalDate())) i.timed(was!![1], r, was.getOrNull(2)).unfinished(at.toLocalDate())
+            else { next = r.next(i.due!!, i.slot, at); i.timed(next, r, null).finished(at.toLocalDate()).with("last", JSONArray(listOfNotNull(at.toLocalDate(), i.due, i.slot).map { it.toString() })) } }
         return next
     }
     /** The words and details go too: only the fact that it was deleted is kept. */
     fun delete(ids: Collection<String>) = change(ids.toSet()) { it.copy(text = "", done = false, gone = true, extra = "") }
+    /** Takes ticked tasks off the list, but [done] still knows them. */
+    fun clear(ids: Collection<String>) = change(ids.toSet()) { it.cleared() }
+    /** What was ticked on each day from [from] to [to]. */
+    fun done(from: LocalDate, to: LocalDate): Map<LocalDate, List<String>> = items.flatMap { i -> i.words?.let { w -> i.days.distinct().filter { it in from..to }.map { it to w } } ?: emptyList() }.groupBy({ it.first }, { it.second }).toSortedMap()
     /** Puts back [old] copies as they were. */
     fun restore(old: List<Item>) { val by = old.associateBy { it.id }; change(by.keys) { by.getValue(it.id) } }
 
@@ -150,6 +182,8 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
         private val TAG = Regex("(?<=^|\\s)#(?=[\\p{L}\\p{N}_-]*\\p{L})[\\p{L}\\p{N}_-]+")
         /** The tags in some words, such as #work. #6 is a size and not a tag. */
         fun tags(s: String) = TAG.findAll(s).map { it.value.lowercase() }.toSet()
+        /** Whether every word of a search is somewhere in some text. A whole tag, such as #work, finds only itself. */
+        fun matches(s: String, search: String): Boolean { val t = s.lowercase(); val own = tags(s); return search.lowercase().trim().split(Regex("\\s+")).all { w -> if (tags(w) == setOf(w)) w in own else w in t } }
         /** Later change wins. A tie has to come out the same on every device. */
         private val newer = compareBy<Item>({ it.changed }, { it.gone }, { it.done }, { it.text }, { it.extra })
         private val KNOWN = setOf("id", "kind", "text", "done", "made", "changed", "deleted")

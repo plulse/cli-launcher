@@ -164,7 +164,7 @@ open class MainActivity : Activity() {
         apps.watch(changes)
         showBackground()
         if (floating) { reload(first = true); return }
-        Timer.schedule(this); Reminders.schedule(this); Dues.schedule(this)
+        Timer.schedule(this); Reminders.schedule(this); Dues.schedule(this); Sync.hourly(this)
         say { it.addView(text("Loading apps...", DIM)) }
         reload(first = true)
     }
@@ -187,21 +187,21 @@ open class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (floating) return
+        if (floating) { Sync.watch = { fresh?.invoke() }; return }
         NoteFeed.watchers += notesChanged
         registerReceiver(power, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let { showBattery(it) }
         gears.start()
         main.removeCallbacks(tick); tick.run()
         showNotes()
         resumed = true; if (pages.page == "anki") anki.back()
-        Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (page == "notes file") notesFile() }; Sync.retry(this)
+        Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (page == "notes file") notesFile(); fresh?.invoke() }; Sync.retry(this); Sync.home(this)
         if (setupShowing) setup()
         passOn()
     }
 
     override fun onPause() {
         super.onPause()
-        if (floating) return
+        if (floating) { Sync.watch = null; return }
         resumed = false; anki.quiet(); Sync.watch = null
         NoteFeed.watchers -= notesChanged
         unregisterReceiver(power); gears.stop()
@@ -444,7 +444,7 @@ open class MainActivity : Activity() {
 
     private fun choose(s: Slots, i: Int): Unit = if (floating) goHome(s.word) else sheet(s.word + i, s.word + "s", { chooseWhich(s) }) { o ->
         o.addView(text("${s.word} ${i + 1}, or type ${s.word} ${i + 1} <${if (s === frontSlots) "" else "any command or "}app>", DIM))
-        (s.choices + if (s !== frontSlots) store.routines.keys.sorted() else emptyList()).chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
+        (s.choices + if (s !== frontSlots) (store.routines.keys + store.lists.keys).sorted() else emptyList()).chunked(3).forEach { l -> o.addView(choices(*l.map { Triple(it, s.get()[i] == it) { set(s, i, it) } }.toTypedArray())) }
         if (s === tileSlots) o.addView(row("put it in the pull-down panel") { addTile(i) })
     }
 
@@ -456,7 +456,7 @@ open class MainActivity : Activity() {
     private fun set(s: Slots, i: Int, q: String) {
         if (s === frontSlots) {
             val c = understand(q)
-            if (c is Cmd.RunRoutine) { tell("Routines only work on the main screen.", WARN); return }
+            if (c is Cmd.RunRoutine || c is Cmd.RunList) { tell("${if (c is Cmd.RunList) "Lists" else "Routines"} only work on the main screen.", WARN); return }
             if (!Front.works(c)) { tell("$q won't work there, because the front screen has no keyboard. Try ${Front.choices.joinToString(", ")} or an app.", WARN); return }
             if (c is Cmd.Open && apps.find(q).isEmpty()) { tell("Not found: $q", WARN); return }
         }
@@ -539,7 +539,7 @@ open class MainActivity : Activity() {
     /** These change or need the home screen itself. A routine goes there whole if any of its commands do. */
     private fun needsHome(c: Cmd): Boolean = when (c) {
         Cmd.Apps, Cmd.Icons, Cmd.Unhide, Cmd.Setup, Cmd.Tasks, Cmd.Widgets, Cmd.Desk -> true
-        is Cmd.Options, is Cmd.Key, is Cmd.Tile, is Cmd.Transparency, is Cmd.Background, is Cmd.Favourite, is Cmd.Move, is Cmd.Hide -> true
+        is Cmd.Options, is Cmd.Key, is Cmd.Tile, is Cmd.Transparency, is Cmd.Background, is Cmd.Favourite, is Cmd.Move, is Cmd.Hide, is Cmd.Search -> true
         is Cmd.RunRoutine -> store.routines[c.word].orEmpty().lines().any { understand(it).let { s -> s !is Cmd.RunRoutine && needsHome(s) } }
         else -> false
     }
@@ -566,7 +566,7 @@ open class MainActivity : Activity() {
         if (floating) { goHome("options $page".trim()); return }
         when (page) {
             "look" -> look(); "home" -> homeOptions(); "panel" -> choosePages(); "buttons" -> buttonOptions(); "front" -> chooseWhich(frontSlots); "tiles" -> chooseWhich(tileSlots)
-            "apps" -> beyond(); "menus" -> menus(); "notes" -> notesFile(); "backup" -> backupPanel(); "routines" -> routines()
+            "apps" -> beyond(); "menus" -> menus(); "notes" -> notesFile(); "backup" -> backupPanel(); "routines" -> routines(); "lists" -> lists()
             else -> {
                 say {
                     it.addView(text("options, version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}", DIM))
@@ -577,6 +577,7 @@ open class MainActivity : Activity() {
                     it.addView(row("other apps", "assistant, menus, wallpaper") { beyond() })
                     it.addView(row("notes + backup", store.syncName.ifEmpty { "off" }) { saving() })
                     it.addView(row("routines", store.routines.keys.sorted().joinToString(", ").ifEmpty { "none" }) { routines() })
+                    it.addView(row("lists", store.lists.keys.sorted().joinToString(", ").ifEmpty { "none" }) { lists() })
                 }
                 up = { say {} }; showing = "options"
             }
@@ -620,8 +621,11 @@ open class MainActivity : Activity() {
     private fun saving(): Unit = sheet("saving", "options", { options() }) {
         it.addView(row("notes file", store.syncName.ifEmpty { "off" }) { notesFile() })
         it.addView(row("settings backup", "save or restore") { backupPanel() })
-        it.addView(row("tasks due", if (store.dueAlerts) "notify on this phone" else "no notification") { store.dueAlerts = !store.dueAlerts; Dues.schedule(this); if (store.dueAlerts) askToNotify(); saving() })
+        it.addView(row("tasks due", if (store.dueAlerts) "notify on this phone" else "no notification") { alertDues(!store.dueAlerts); saving() })
     }
+
+    /** What came due while it was off stays quiet. */
+    private fun alertDues(on: Boolean) { if (on) store.dueSeen = System.currentTimeMillis(); store.dueAlerts = on; Reminders.schedule(this); Dues.schedule(this); if (on) askToNotify() }
 
     private fun choosePages(): Unit = sheet("panel", "home screen", { homeOptions() }) { o ->
         o.addView(text("last box on the home screen. With more than one, swipe on the box to change it", DIM))
@@ -833,7 +837,7 @@ open class MainActivity : Activity() {
 
     /** Checks each command now, while the user can still fix it. */
     private fun newRoutine(word: String, l: List<String>) {
-        if (Cmd.parse(word) !is Cmd.Open || apps.all.any { it.label == word }) { tell("$word already does something. Pick another word.", WARN); return }
+        if (taken(word) || word in store.lists) { tell("$word already does something. Pick another word.", WARN); return }
         for (q in l) {
             val c = understand(q)
             val wrong = when {
@@ -847,13 +851,80 @@ open class MainActivity : Activity() {
         store.routines = store.routines + (word to l.joinToString("\n")); tell("$word runs: ${l.joinToString(", ")}")
     }
 
-    private fun joined(word: String) = store.routines[word].orEmpty().lines().let { l -> l.joinToString(if (l.any { ',' in it }) "; " else ", ") }
+    private fun taken(word: String) = Cmd.parse(word) !is Cmd.Open || apps.all.any { it.label == word }
+
+    private fun joined(word: String, of: Map<String, String> = store.routines) = of[word].orEmpty().lines().let { l -> l.joinToString(if (l.any { ',' in it }) "; " else ", ") }
 
     private fun routines(): Unit = sheet("routines", "options", { options() }) { o ->
         val all = store.routines.toSortedMap()
         o.addView(text(if (all.isEmpty()) "No routines yet. One word can run several commands:\nroutine <word> = <command>, <command>" else "routines", DIM))
         all.keys.forEach { w -> o.addView(row(w, joined(w)) { showRoutine(w) }) }
         o.addView(row("new routine") { fill("routine ") })
+    }
+
+    // ---- lists: one word that adds several tasks
+
+    private fun newList(word: String, l: List<String>) {
+        if (taken(word) || word in store.routines) { tell("$word already does something. Pick another word.", WARN); return }
+        store.lists = store.lists + (word to l.joinToString("\n")); tell("$word adds: ${l.joinToString(", ")}")
+    }
+
+    /** Leaves out what is still on the list from last time. */
+    private fun runList(word: String) {
+        val now = LocalDateTime.now(); val book = Notebook(store); val open = book.tasks.filter { !it.ticked(now.toLocalDate()) }.map { it.text.lowercase() }
+        val all = store.lists[word].orEmpty().lines().map { Plan.split(it, now) }; val new = all.filter { it.text.lowercase() !in open }
+        val ids = if (new.isEmpty()) emptyList() else book.add(false, new)
+        val said = "$word: " + (if (new.size == 1) "1 task added" else "${new.size} tasks added") + if (new.size < all.size) ", ${all.size - new.size} already there" else ""
+        if (ids.isEmpty()) tell(said) else say { o -> o.addView(row(said, "undo") { book.delete(ids); tell("$word taken off again") }) }
+        if (store.dueAlerts && new.any { it.due?.timed == true }) askToNotify()
+    }
+
+    private fun lists(): Unit = sheet("lists", "options", { options() }) { o ->
+        val all = store.lists.toSortedMap()
+        o.addView(text(if (all.isEmpty()) "No lists yet. One word can add several tasks:\nlist site = tape, camera, ppe" else "lists", DIM))
+        all.keys.forEach { w -> o.addView(row(w, joined(w, all)) { showList(w) }) }
+        o.addView(row("new list") { fill("list ") })
+    }
+
+    private fun showList(w: String) {
+        if (w !in store.lists) { tell("There is no list $w. Use: ${Cmd.LIST}", WARN); return }
+        say { o ->
+            o.addView(text(w, DIM)); store.lists.getValue(w).lines().forEach { o.addView(text(it)) }
+            o.addView(choices(Triple("add tasks", false) { run(w) }, Triple("change", false) { fill("list $w = ${joined(w, store.lists)}") }, Triple("delete", false) { run("list del $w") }))
+        }
+    }
+
+    // ---- what was done, and what went wrong
+
+    private fun doneTasks(which: String) {
+        val today = LocalDate.now(); val monday = today.with(java.time.DayOfWeek.MONDAY)
+        val (from, to) = when (which) { "yesterday" -> today.minusDays(1).let { it to it }; "week" -> monday to today; "last week" -> monday.minusDays(7) to monday.minusDays(1); "month" -> today.withDayOfMonth(1) to today; else -> today to today }
+        val all = Notebook(store).done(from, to); val day = DateTimeFormatter.ofPattern("EEE d MMM")
+        if (all.isEmpty()) tell("Nothing ticked ${if (which == "week" || which == "month") "this $which" else which}.") else say { o ->
+            all.forEach { (d, l) -> o.addView(text(d.format(day).lowercase(), DIM)); l.forEach { o.addView(text("[x] $it")) } }
+            o.addView(row("copy") { copy(all.entries.joinToString("\n") { (d, l) -> d.format(day) + "\n" + l.joinToString("\n") { "- $it" } }) })
+        }
+        keepFresh({ Notebook(store).done(from, to) }, all) { doneTasks(which) }
+    }
+
+    private fun copy(s: String) { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("CLI Launcher", s)); tell("copied") }
+
+    private fun log(): Unit = say { o ->
+        val all = Faults.all(this); val at = java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault())
+        if (all.isEmpty()) o.addView(text("Nothing has gone wrong.")) else {
+            all.forEach { f -> val day = at.format(java.util.Date(f.at)).lowercase(); o.addView(row(day, f.what) { say { d ->
+                d.addView(row("< log") { log() }); d.addView(row("copy", "to paste into a chat") { copy("$day, ${f.what}\n${f.detail}") }); d.addView(text(f.detail, DIM, 12f))
+            } }) }
+            o.addView(text("Kept on this phone only. log clear empties it.", DIM))
+        }
+    }
+
+    /** Draws the answer that is showing again, if a change from the computer arrives while it is still there. */
+    private var fresh: (() -> Unit)? = null
+    private fun <T> keepFresh(now: () -> T, was: T, again: () -> Unit) {
+        if (gathering) return
+        fresh = { if (now() != was) { val s = showing; again(); showing = s } }
+        Sync.look(this)
     }
 
     private fun showRoutine(w: String) {
@@ -923,8 +994,14 @@ open class MainActivity : Activity() {
         val cut = if (opens) apps.findShortcut(name) else null
         store.routines.keys.sorted().filter { it.startsWith(s.trim().lowercase()) }.take(2).forEach { w -> val first = c == Cmd.RunRoutine(w); hits.addView(row(w, if (first) "enter" else "routine", first) { finish { run(w) } }) }
         if (cut != null) hits.addView(row(cut.first.label + " " + apps.name(cut.second).lowercase(), "enter", true) { finish { openShortcut(cut.first, cut.second) } })
-        apps.find(name).take(3).forEachIndexed { i, x -> val first = i == 0 && opens && cut == null; hits.addView(row(x.label, if (first) "enter" else "", first) { open(x) }) }
+        store.lists.keys.sorted().filter { it.startsWith(s.trim().lowercase()) }.take(2).forEach { w -> val first = c == Cmd.RunList(w); hits.addView(row(w, if (first) "enter" else "list", first) { finish { run(w) } }) }
+        val found = apps.find(name).take(3)
+        found.forEachIndexed { i, x -> val first = i == 0 && opens && cut == null; hits.addView(row(x.label, if (first) "enter" else "", first) { open(x) }) }
+        if (opens && s.trim().length > 2) wanted(name).take(3).forEachIndexed { i, t -> val first = i == 0 && found.isEmpty() && cut == null; hits.addView(row(t.text.replace('\n', ' '), if (first) "enter" else if (t.note) "note" else "task", first) { finish { run("search $name") } }) }
     }
+
+    /** Open tasks, notes, then ticked tasks that have every word. */
+    private fun wanted(q: String) = Notebook(store).let { b -> (b.tasks + b.notes).filter { Notebook.matches(it.text, q) }.sortedBy { if (it.note) 1 else if (it.ticked(LocalDate.now())) 2 else 0 } }
 
     private fun finish(then: () -> Unit) { prompt.setText(""); then() }
 
@@ -940,7 +1017,7 @@ open class MainActivity : Activity() {
 
     private fun say(fill: (LinearLayout) -> Unit) {
         if (gathering) { fill(out); return }
-        turn++; setupShowing = false; showing = null; page = null; up = null; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0)
+        turn++; fresh = null; setupShowing = false; showing = null; page = null; up = null; out.removeAllViews(); fill(out); outScroll.scrollTo(0, 0)
     }
     fun tell(s: String, colour: Int = FG) = say { it.addView(text(s, colour)) }
 
@@ -979,6 +1056,14 @@ open class MainActivity : Activity() {
             is Cmd.NewRoutine -> newRoutine(c.word, c.steps)
             is Cmd.DeleteRoutine -> if (c.word in store.routines) { store.routines = store.routines - c.word; tell("deleted routine ${c.word}") } else tell("There is no routine ${c.word}.", WARN)
             is Cmd.RunRoutine -> runRoutine(c.word)
+            Cmd.Lists -> lists()
+            is Cmd.ShowList -> showList(c.word)
+            is Cmd.NewList -> newList(c.word, c.items)
+            is Cmd.DeleteList -> if (c.word in store.lists) { store.lists = store.lists - c.word; tell("deleted list ${c.word}") } else tell("There is no list ${c.word}.", WARN)
+            is Cmd.RunList -> runList(c.word)
+            is Cmd.Search -> if (wanted(c.words).isEmpty()) tell("No note or task has ${c.words}.") else { openSide(notesSide); notesSide.search(c.words) }
+            is Cmd.Done -> doneTasks(c.which)
+            is Cmd.Log -> if (c.clear) { Faults.clear(this); tell("log cleared") } else log()
             is Cmd.Text -> person(c.who, "text ${c.who} ${c.message}") { start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", c.message)) }
             is Cmd.Navigate -> if (!start(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(c.place))), quiet = true)) start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(c.place))))
             is Cmd.Find -> findFile(c.file)
@@ -1000,12 +1085,12 @@ open class MainActivity : Activity() {
             is Cmd.Hide -> withApp(c.app) { store.hidden = store.hidden + it.key; showFavourites(); tell("${it.label} hidden. Type unhide to show all apps.") }
             is Cmd.Sum -> if (c.answer != null) tell("= ${c.answer}") else tell("That sum is not complete.", WARN)
             is Cmd.Usage -> tell("Use: ${c.text}", WARN)
-            is Cmd.Open -> apps.findShortcut(c.query)?.let { openShortcut(it.first, it.second) } ?: withApp(c.query) { open(it) }
+            is Cmd.Open -> apps.findShortcut(c.query)?.let { openShortcut(it.first, it.second) } ?: if (apps.find(c.query).isEmpty() && wanted(c.query).isNotEmpty()) run("search ${c.query}") else withApp(c.query) { open(it) }
         }
     }
 
     /** An app's full name wins over a command, so "find my device" opens the app if there is one called that. */
-    private fun understand(q: String) = if (q.trim().lowercase() in store.routines) Cmd.RunRoutine(q.trim().lowercase()) else Cmd.parse(q).let { c -> if (c !is Cmd.Open && ' ' in q.trim() && apps.all.any { it.label == q.trim().lowercase() }) Cmd.Open(q.trim()) else c }
+    private fun understand(q: String) = if (q.trim().lowercase() in store.routines) Cmd.RunRoutine(q.trim().lowercase()) else if (q.trim().lowercase() in store.lists) Cmd.RunList(q.trim().lowercase()) else Cmd.parse(q).let { c -> if (c !is Cmd.Open && ' ' in q.trim() && apps.all.any { it.label == q.trim().lowercase() }) Cmd.Open(q.trim()) else c }
 
     private fun withApp(q: String, f: (App) -> Unit) { apps.find(q).firstOrNull()?.let(f) ?: tell("Not found: $q. Try help.", WARN) }
     private fun tickNow() { main.removeCallbacks(tick); tick.run() }
@@ -1056,12 +1141,12 @@ open class MainActivity : Activity() {
         val found = Agenda.read(this, LocalDate.now().plusDays(if (tomorrow) 1 else 0))
         if (found == null) { tell("The calendar could not be read.", WARN); return }
         val due = Agenda.due(this, tomorrow); val now = LocalDateTime.now()
-        if (found.isEmpty() && due.isEmpty()) { tell("Nothing on $word."); return }
-        say { o ->
+        if (found.isEmpty() && due.isEmpty()) tell("Nothing on $word.") else say { o ->
             o.addView(text(word, DIM))
             found.forEach { e -> o.addView(row(e.time + " " + e.title) { start(Intent(Intent.ACTION_VIEW, e.uri)) }) }
             due.forEach { t -> val d = t.due!!; o.addView(row("[ ] " + t.text, if (d.late(now)) "overdue" else if (d.timed) d.at.format(DateTimeFormatter.ofPattern("HH:mm")) else "due") { openSide(notesSide) }.apply { if (d.late(now)) ((this as LinearLayout).getChildAt(1) as TextView).setTextColor(WARN) }) }
         }
+        keepFresh({ Agenda.due(this, tomorrow) }, due) { agenda(tomorrow) }
     }
 
     private fun alarm(s: String) {
@@ -1082,17 +1167,22 @@ open class MainActivity : Activity() {
     private fun remind(s: String) {
         val t = When.read(s, LocalDateTime.now())
         if (t == null || t.second.isBlank()) { tell("Use: ${Cmd.REMIND}", WARN); return }
-        Reminders.add(this, t.first.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(), t.second)
-        tell("${stamp(t.first)}: ${t.second}")
-        askToNotify()
+        val at = Due.minute(t.first); Notebook(store).add(false, t.second, at); val said = "${stamp(at.at)}: ${t.second}"
+        if (store.dueAlerts) { tell(said); askToNotify() }
+        else say { o -> o.addView(text(said)); o.addView(text("It won't ring, because notifications for tasks are off.", WARN)); o.addView(row("turn them on") { alertDues(true); tell(said) }) }
     }
 
     private fun stamp(t: LocalDateTime) = t.format(DateTimeFormatter.ofPattern("EEE HH:mm")).lowercase()
 
-    private fun reminders(): Unit = say { o ->
-        val l = Reminders.all(this)
-        if (l.isEmpty()) o.addView(text("No reminders. Type remind 3pm <what>.", DIM))
-        l.forEach { r -> o.addView(row(stamp(LocalDateTime.ofInstant(Instant.ofEpochMilli(r.at), ZoneId.systemDefault())) + " " + r.what, "delete") { Reminders.remove(this, r.id); reminders() }) }
+    /** Tasks with a time, soonest first. */
+    private fun reminders(undo: Pair<String, () -> Unit>? = null) {
+        val l = Reminders.coming(this); val now = LocalDateTime.now()
+        say { o ->
+            undo?.let { (what, f) -> o.addView(row("done: $what", "undo") { f(); reminders() }) }
+            if (l.isEmpty()) o.addView(text("No reminders. Type remind 3pm <what>.", DIM))
+            l.forEach { r -> o.addView(row((if (r.at.toLocalDate().isAfter(now.toLocalDate().plusDays(6))) r.at.format(DateTimeFormatter.ofPattern("d MMM HH:mm")).lowercase() else stamp(r.at)) + " " + r.what, if (r.at.isBefore(now)) "overdue, done" else "done") { reminders(r.what to r.done()) }) }
+        }
+        keepFresh({ Reminders.coming(this).map { it.at to it.what } }, l.map { it.at to it.what }) { reminders() }
     }
 
     fun askToNotify() { if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !asking) { answers = place(); asking = true; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) } }
@@ -1204,13 +1294,19 @@ open class MainActivity : Activity() {
             weight 2400x1200x6   plate, in mm
             timer 10, timer off
             alarm 6:30
-            remind 3pm <what>, reminders
+            remind 3pm <what>    adds a task that rings
+            reminders            tasks with a time
             today, tomorrow
             event fri 2pm <what>
             note <text>, notes, note del 1
             task <text>, tasks
             task <text> fri 2pm  with when it is due
             task <text> every fri 2pm  to repeat it
+            task <text> every mon wed fri
+            search <words>       notes and tasks
+            done, done week      what you ticked
+            list <word> = <task>, <task>
+            lists, list del <word>
             widgets
             call <name or number>
             text <name> <message>
@@ -1237,6 +1333,7 @@ open class MainActivity : Activity() {
             front 1 <command>    the same for the front screen
             tile 1 <command>     the same for the pull-down panel
             options, setup, version
+            log                  what went wrong
             options look         straight to one page
         """.trimIndent()
     }

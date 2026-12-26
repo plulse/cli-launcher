@@ -19,6 +19,7 @@
     </queries>
 
     <application
+        android:name=".Cli"
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="CLI Launcher"
@@ -200,6 +201,13 @@
         <receiver android:name=".TimerReceiver" android:exported="false" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
         <receiver android:name=".DueReceiver" android:exported="false" />
+        <receiver android:name=".ClockReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".NotesJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
 
         <!-- Shizuku connects through this. Only the system and Shizuku hold that permission. -->
         <provider

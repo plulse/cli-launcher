@@ -12,6 +12,8 @@ import android.media.AudioAttributes
 import android.graphics.drawable.Icon
 import android.media.RingtoneManager
 import android.net.Uri
+import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
@@ -58,8 +60,23 @@ object Reminders {
         c.getSystemService(AlarmManager::class.java).cancel(intent(c, id))
     }
 
+    /** Only versions before 1.15.0 made these. Now remind adds a task, so this moves the old ones over. While tasks may not notify they stay as they are, or they would never ring. */
+    private fun move(c: Context) {
+        if (!Store(c).dueAlerts) return
+        all(c).filter { it.at > System.currentTimeMillis() }.forEach { r -> Notebook(Store(c)).add(false, r.what, Due.minute(LocalDateTime.ofInstant(Instant.ofEpochMilli(r.at), ZoneId.systemDefault()))); remove(c, r.id) }
+    }
+
+    /** Everything that will ring, or should have. [done] ticks it, and gives back how to undo that. */
+    class Coming(val at: LocalDateTime, val what: String, val done: () -> () -> Unit)
+    fun coming(c: Context): List<Coming> {
+        val book = Notebook(Store(c))
+        return (all(c).map { r -> Coming(LocalDateTime.ofInstant(Instant.ofEpochMilli(r.at), ZoneId.systemDefault()), r.what) { remove(c, r.id); { add(c, r.at, r.what) } } } +
+            book.tasks.filter { !it.done && it.due?.timed == true }.map { t -> Coming(t.due!!.at, t.text) { if (t.resting(LocalDate.now())) ({}) else { book.tick(t.id); { book.restore(listOf(t)) } } } }).sortedBy { it.at }
+    }
+
     /** Also called when the launcher starts. One that was missed while the phone was off rings straight away. */
     fun schedule(c: Context) {
+        move(c)
         val am = c.getSystemService(AlarmManager::class.java)
         all(c).forEach { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, it.at, intent(c, it.id)) }
     }
@@ -67,7 +84,7 @@ object Reminders {
     private fun intent(c: Context, id: Int) = PendingIntent.getBroadcast(c, id, Intent(c, ReminderReceiver::class.java).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }
 
-/** Notifies when a task with a time comes due. One alarm is set, for whichever is next. */
+/** Notifies when a task with a time comes due, by the clock wherever the phone is. One alarm is set, for whichever is next. */
 object Dues {
     private const val ID = 2
     private const val DONE = "done"
@@ -89,30 +106,40 @@ object Dues {
     private fun alarm(c: Context) = PendingIntent.getBroadcast(c, 2, Intent(c, DueReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     private fun open(c: Context) = Notebook.live(Notebook.parse(Store(c).items), false).filter { !it.done }.mapNotNull { t -> t.due?.takeIf { it.timed }?.let { t to it.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() } }
 
-    /** Called when tasks change and when the launcher starts. One missed while the phone was off comes up straight away. */
+    private fun name(t: Item) = "${t.id}|${t.due}"
+    /** Those that have not rung yet. One that was last changed after it was due was already late then, so it stays quiet. */
+    private fun waiting(s: Store, l: List<Pair<Item, Long>>): List<Pair<Item, Long>> { val rung = s.dueRung; return l.filter { (t, at) -> at > s.dueSeen && t.changed < at && name(t) !in rung } }
+
+    /** Called when tasks change, when the launcher starts and when the phone's clock or time zone is changed. One missed while the phone was off, or that arrived late from the computer, comes up straight away. */
     fun schedule(c: Context) {
         val s = Store(c); val nm = c.getSystemService(NotificationManager::class.java); val am = c.getSystemService(AlarmManager::class.java)
         if (s.dueSeen == 0L) s.dueSeen = System.currentTimeMillis()
         val l = if (s.dueAlerts) open(c) else emptyList()
         // Ticked, deleted or moved to later, here or on the computer.
         nm.activeNotifications.filter { n -> n.id == ID && l.none { it.first.id == n.tag && it.second <= System.currentTimeMillis() } }.forEach { nm.cancel(it.tag, ID) }
-        val next = l.map { it.second }.filter { it > s.dueSeen }.minOrNull()
+        val next = waiting(s, l).minOfOrNull { it.second }
         if (next == null) am.cancel(alarm(c)) else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm(c))
     }
 
     fun ring(c: Context) {
         val s = Store(c); val now = System.currentTimeMillis(); val nm = c.getSystemService(NotificationManager::class.java)
-        if (s.dueAlerts) open(c).filter { it.second in s.dueSeen + 1..now }.forEach { (t, _) ->
+        val l = if (s.dueAlerts) open(c) else emptyList(); val ready = waiting(s, l).filter { it.second <= now }
+        ready.forEach { (t, at) ->
             nm.createNotificationChannel(NotificationChannel("reminder", "Reminders", NotificationManager.IMPORTANCE_HIGH))
-            nm.notify(t.id, ID, Notification.Builder(c, "reminder").setSmallIcon(R.drawable.ic_fg).setContentTitle(t.text).setContentText("due now").setCategory(Notification.CATEGORY_REMINDER)
+            nm.notify(t.id, ID, Notification.Builder(c, "reminder").setSmallIcon(R.drawable.ic_fg).setContentTitle(t.text).setContentText(if (now - at < 5 * 60_000) "due now" else t.due!!.words(LocalDateTime.now())).setCategory(Notification.CATEGORY_REMINDER)
                 .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true)
                 .addAction(key(c, t, DONE, "done")).addAction(key(c, t, LATER, "in 1 hour")).build())
         }
-        s.dueSeen = now; schedule(c)
+        // Kept while the task is open, so that flying west doesn't ring it twice.
+        if (s.dueAlerts) s.dueRung = (s.dueRung + ready.map { name(it.first) }).intersect(l.map { name(it.first) }.toSet())
+        schedule(c)
     }
 }
 
 class DueReceiver : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = if (i.action == null) Dues.ring(c) else Dues.press(c, i) }
+
+/** Android changed the clock or the time zone. Alarms are set for a moment, but a task is due at 2pm wherever that is. */
+class ClockReceiver : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_TIMEZONE_CHANGED || i.action == Intent.ACTION_TIME_CHANGED) Dues.schedule(c) } }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {

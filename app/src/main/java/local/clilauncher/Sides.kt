@@ -180,6 +180,8 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
     /** The box is asking when the task being changed is due. */
     private var dating = false
     private var only: String? = null
+    /** Words from the prompt. Only what has them all is shown. */
+    private var search: String? = null
     private val tools = LinearLayout(a)
 
     init {
@@ -190,7 +192,9 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
     }
 
     override fun opened() = Sync.look(a)
-    override fun closed() { undo = null; only = null; stop() }
+    override fun closed() { undo = null; only = null; search = null; stop() }
+    /** Call it once the panel is open. */
+    fun search(s: String) { stop(); undo = null; only = null; search = s; refresh() }
 
     /** Long notes keep their lines, so there enter starts a new one. */
     private fun lines(on: Boolean) {
@@ -220,8 +224,8 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
 
     private fun edit(i: Item) { editing = i.id; dating = false; undo = null; lines(i.note); box.setText(i.text); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
 
-    private fun remove(what: String, l: List<Item>) {
-        book.delete(l.map { it.id }); if (l.any { it.id == editing }) stop()
+    private fun remove(what: String, l: List<Item>, done: Boolean = false) {
+        l.map { it.id }.let { if (done) book.clear(it) else book.delete(it) }; if (l.any { it.id == editing }) stop()
         undo = what to { book.restore(l); undo = null; refresh() }
         refresh()
     }
@@ -239,9 +243,11 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         list.removeAllViews(); kinds.removeAllViews(); tools.removeAllViews()
         val all = book.tasks; val every = book.notes; val now = LocalDateTime.now()
         val tags = (all.filter { !it.done } + every).flatMap { Notebook.tags(it.text) }.toSortedSet(); if (only != null && only !in tags) only = null
-        fun shows(i: Item) = only == null || only in Notebook.tags(i.text)
+        fun shows(i: Item) = (only == null || only in Notebook.tags(i.text)) && search.let { it == null || Notebook.matches(i.text, it) }
+        val none = (only ?: search)?.let { "None with $it." }
         val tasks = all.filter { shows(it) }.sortedBy { it.ticked(now.toLocalDate()) }; val notes = every.filter { shows(it) }
         Sync.status(a)?.let { t -> list.addView(a.text(t, if (store.syncError.isEmpty()) DIM else WARN, 13f).apply { setPadding(0, 0, 0, a.dp(8)); background = pressable(); setOnClickListener { Sync.check(a) } }) }
+        search?.let { s -> list.addView(a.row("search: $s", "show all") { search = null; refresh() }) }
         undo?.let { (s, f) -> list.addView(a.row(s, "undo") { f() }) }
         if (tags.isNotEmpty()) list.addView(HorizontalScrollView(a).apply {
             isHorizontalScrollBarEnabled = false
@@ -249,7 +255,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         })
         fun mark(i: Item, s: String) = if (i.pinned) "^ $s" else s
         list.addView(a.text("tasks", DIM))
-        if (tasks.isEmpty()) list.addView(a.text(only?.let { "None with $it." } ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
+        if (tasks.isEmpty()) list.addView(a.text(none ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
         tasks.forEach { t ->
             val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate())
             val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + Plan("", due, t.repeat).words(now).let { if (ticked) "next " + it.removePrefix("due ") else it }, ForegroundColorSpan(if (due.late(now)) WARN else DIM), 0)
@@ -259,9 +265,9 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
                 refresh()
             }, { edit(t) }) { remove("deleted task", listOf(t)) })
         }
-        if (tasks.any { it.done }) list.addView(a.row("clear ticked") { remove("cleared ticked tasks", tasks.filter { it.done }) })
+        if (tasks.any { it.done }) list.addView(a.row("clear ticked") { remove("cleared ticked tasks", tasks.filter { it.done }, true) })
         list.addView(a.line()); list.addView(a.text("notes", DIM).apply { setPadding(0, a.dp(6), 0, 0) })
-        if (notes.isEmpty()) list.addView(a.text(only?.let { "None with $it." } ?: "No notes yet.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
+        if (notes.isEmpty()) list.addView(a.text(none ?: "No notes yet.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
         notes.forEach { n -> list.addView(line(mark(n, "${every.indexOf(n) + 1}. "), n.text, FG, { edit(n) }, null) { remove("deleted note", listOf(n)) }) }
 
         val e = editing

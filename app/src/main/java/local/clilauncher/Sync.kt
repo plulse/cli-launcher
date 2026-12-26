@@ -1,5 +1,10 @@
 package local.clilauncher
 
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -31,6 +36,8 @@ object Sync {
     private var writes = 0
     private var last = 0L
     private var due: Runnable? = null
+    private val finished = ArrayList<() -> Unit>()
+    private const val HOURLY = 1
     /** Called on the main thread when the notes or the status may have changed. */
     var watch: (() -> Unit)? = null
 
@@ -39,7 +46,7 @@ object Sync {
         c.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         if (s.syncFile != uri.toString()) forget(c)
         s.syncName = runCatching { c.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull() ?: "notes file"
-        s.syncFile = uri.toString(); s.syncDirty = true; writes = 0
+        s.syncFile = uri.toString(); s.syncDirty = true; writes = 0; hourly(c)
         check(c)
     }
 
@@ -47,7 +54,7 @@ object Sync {
     fun forget(c: Context) {
         val s = Store(c)
         if (s.syncFile.isNotEmpty()) runCatching { c.contentResolver.releasePersistableUriPermission(Uri.parse(s.syncFile), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
-        s.syncFile = ""; s.syncError = ""; s.syncSaved = 0; s.syncDirty = false; wait(null)
+        s.syncFile = ""; s.syncError = ""; s.syncSaved = 0; s.syncDirty = false; wait(null); hourly(c)
     }
 
     /** Waits a moment, so ticking three tasks is one save. */
@@ -55,6 +62,18 @@ object Sync {
 
     /** Coming back to the home screen tries again if something was never confirmed, but not over and over. */
     fun retry(c: Context) { if (Store(c).syncDirty && !busy && due == null && SystemClock.elapsedRealtime() - last > 60_000) { writes = 0; check(c) } }
+
+    /** Back at the home screen. What was changed on the computer may have a time that this phone has to ring for. */
+    fun home(c: Context) { if (!busy && (last == 0L || SystemClock.elapsedRealtime() - last > 5 * 60_000)) { writes = 0; check(c) } }
+
+    /** Checks the file about once an hour while the phone is in a pocket. Android can put it off while the phone lies still for long. */
+    fun hourly(c: Context) {
+        val jobs = c.getSystemService(JobScheduler::class.java)
+        if (Store(c).syncFile.isEmpty()) jobs.cancel(HOURLY)
+        else if (jobs.getPendingJob(HOURLY) == null) jobs.schedule(JobInfo.Builder(HOURLY, ComponentName(c, NotesJob::class.java)).setPeriodic(60 * 60_000L).build())
+    }
+    /** Gives back false if there is no file. Otherwise [then] is called once it has been read. */
+    fun quietly(c: Context, then: () -> Unit): Boolean { if (Store(c).syncFile.isEmpty()) return false; finished += then; if (!busy) { writes = 0; check(c) }; return true }
 
     /** The list was opened. */
     fun look(c: Context) { if (!busy && (last == 0L || SystemClock.elapsedRealtime() - last > 15_000)) { writes = 0; check(c) } }
@@ -98,7 +117,7 @@ object Sync {
         done(c)
     }
 
-    private fun done(c: Context) { busy = false; if (again) { again = false; later(c, SOON) }; watch?.invoke() }
+    private fun done(c: Context) { busy = false; if (again) { again = false; later(c, SOON) }; watch?.invoke(); finished.toList().also { finished.clear() }.forEach { it() } }
     private fun later(c: Context, ms: Long) { val app = c.applicationContext; wait(Runnable { due = null; check(app) }); main.postDelayed(due!!, ms) }
     private fun wait(r: Runnable?) { due?.let { main.removeCallbacks(it) }; due = r }
 
@@ -114,4 +133,9 @@ object Sync {
         ParcelFileDescriptor.AutoCloseInputStream(d).use { i -> i.readNBytes(BIGGEST + 1).also { if (it.size > BIGGEST) throw NotOurs("that file is not a notes file") }.decodeToString() }
     }
     private fun write(c: Context, uri: Uri, s: String) = open(c, uri, "wt") { d -> ParcelFileDescriptor.AutoCloseOutputStream(d).use { it.write(s.toByteArray()) } }
+}
+
+class NotesJob : JobService() {
+    override fun onStartJob(p: JobParameters) = Sync.quietly(this) { jobFinished(p, false) }
+    override fun onStopJob(p: JobParameters) = false
 }

@@ -25,6 +25,7 @@ import android.window.OnBackInvokedDispatcher
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
@@ -173,7 +174,7 @@ class CoverActivity : Activity() {
             // These say private things, so they wait for the phone to be unlocked.
             is Cmd.Agenda -> unlocked { agenda(c.tomorrow) }
             Cmd.Tasks -> unlocked { tasks() }
-            Cmd.Reminders -> unlocked { instead("reminders") { o -> Reminders.all(this).ifEmpty { o.addView(text("none")); emptyList() }.forEach { r -> o.addView(row(SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(r.at)).lowercase() + " " + r.what, indent = 0) {}) } } }
+            Cmd.Reminders -> unlocked { instead("reminders") { o -> Reminders.coming(this).ifEmpty { o.addView(text("none")); emptyList() }.forEach { r -> o.addView(row(r.at.format(DateTimeFormatter.ofPattern("EEE HH:mm")).lowercase() + " " + r.what, indent = 0) {}) } } }
             is Cmd.Open -> unlocked { app(c.query) }
             else -> say("$q does not work on the front screen.")
         }

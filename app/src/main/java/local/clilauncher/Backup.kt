@@ -12,7 +12,7 @@ import org.json.JSONObject
 object Backup {
     const val BIGGEST = 1_000_000
     private val lists = listOf("favourites", "hidden", "closedFolders", "frontButtons", "buttons", "tiles", "pages")
-    private val maps = listOf("aliases", "folders", "routines")
+    private val maps = listOf("aliases", "folders", "routines", "lists")
     private val numbers = mapOf("icons" to 0..2, "background" to 0..2, "brightness" to 10..100, "transparency" to 0..100, "sideTransparency" to 0..100)
     private val switches = listOf("byFolder", "gear", "deckSounds", "deckImages", "dueAlerts")
 

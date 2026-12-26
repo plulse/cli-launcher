@@ -123,6 +123,16 @@ sealed interface Cmd {
     /** Never read from what was typed. The screen turns a routine's own word into this. */
     data class RunRoutine(val word: String) : Cmd
     data class Event(val what: String) : Cmd
+    data class Search(val words: String) : Cmd
+    /** [which] is one of [DONE]. */
+    data class Done(val which: String) : Cmd
+    data object Lists : Cmd
+    data class NewList(val word: String, val items: List<String>) : Cmd
+    data class ShowList(val word: String) : Cmd
+    data class DeleteList(val word: String) : Cmd
+    /** Like [RunRoutine], only the screen makes this. */
+    data class RunList(val word: String) : Cmd
+    data class Log(val clear: Boolean) : Cmd
     data class Hide(val app: String) : Cmd
     data class Sum(val answer: String?) : Cmd
     data class Usage(val text: String) : Cmd
@@ -134,6 +144,8 @@ sealed interface Cmd {
         const val CLEAR = "transparency 0 to 100, or transparency sidebars 0 to 100"
         const val ALARM = "alarm 6:30, or alarm 6pm"
         const val ROUTINE = "routine <word> = <command>, <command>. Use ; between them if one has a comma in it"
+        const val LIST = "list <word> = <task>, <task>. Use ; between them if one has a comma in it"
+        val DONE = listOf("today", "yesterday", "week", "last week", "month")
         const val EVENT = "event fri 2pm <what>, event 12 jan 9am-11am <what>, or event tomorrow <what> for the whole day"
         const val REMIND = "remind 3pm <what>, remind tomorrow 9am <what>, or remind 20m <what>"
 
@@ -142,7 +154,14 @@ sealed interface Cmd {
             "look" to listOf("look", "background", "picture", "transparency", "icons", "app icons"), "home" to listOf("home", "home screen", "bluetooth", "favourites"),
             "panel" to listOf("panel", "home panel", "anki"), "buttons" to listOf("buttons", "button"), "front" to listOf("front", "front screen"), "tiles" to listOf("tiles", "tile"),
             "apps" to listOf("apps", "other apps", "assistant", "wallpaper", "screen saver"), "menus" to listOf("menus", "menu", "share"),
-            "notes" to listOf("notes", "notes file", "notes + backup"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"))
+            "notes" to listOf("notes", "notes file", "notes + backup"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"))
+
+        /** Reads "<word> = <one>, <two>", or gives back null. */
+        private fun named(rest: String): Pair<String, List<String>>? {
+            val name = rest.substringBefore('=').trim().lowercase(); val all = rest.substringAfter('=')
+            val l = all.split(if (';' in all) ';' else ',').map { it.trim() }.filter { it.isNotEmpty() }
+            return if (name.isEmpty() || ' ' in name || name == "del" || l.isEmpty()) null else name to l
+        }
 
         fun parse(raw: String): Cmd {
             val q = raw.trim()
@@ -162,6 +181,10 @@ sealed interface Cmd {
                 "tasks" -> return Tasks
                 "routines" -> return Routines
                 "routine" -> return Usage(ROUTINE)
+                "lists", "list" -> return Lists
+                "search" -> return Usage("search <words>")
+                "done" -> return Done("today")
+                "log" -> return Log(false)
                 "event" -> return Usage(EVENT)
                 "widgets" -> return Widgets
                 "button", "front" -> return Key(0, "", word == "front")
@@ -201,14 +224,18 @@ sealed interface Cmd {
                 "open" -> return Open(rest)
                 "event" -> return Event(rest)
                 "routine" -> {
-                    if ('=' in rest) {
-                        val name = rest.substringBefore('=').trim().lowercase(); val all = rest.substringAfter('=')
-                        val steps = all.split(if (';' in all) ';' else ',').map { it.trim() }.filter { it.isNotEmpty() }
-                        return if (name.isEmpty() || ' ' in name || name == "del" || steps.isEmpty()) Usage(ROUTINE) else NewRoutine(name, steps)
-                    }
+                    if ('=' in rest) return named(rest)?.let { NewRoutine(it.first, it.second) } ?: Usage(ROUTINE)
                     if (rest.startsWith("del ", true)) return DeleteRoutine(rest.substring(4).trim().lowercase())
                     return if (' ' in rest) Usage(ROUTINE) else ShowRoutine(rest.lowercase())
                 }
+                "list" -> {
+                    if ('=' in rest) return named(rest)?.let { NewList(it.first, it.second) } ?: Usage(LIST)
+                    if (rest.startsWith("del ", true)) return DeleteList(rest.substring(4).trim().lowercase())
+                    return if (' ' in rest) Usage(LIST) else ShowList(rest.lowercase())
+                }
+                "search" -> return Search(rest)
+                "done" -> return rest.lowercase().removePrefix("this ").let { if (it in DONE) Done(it) else Usage("done, then " + DONE.joinToString(", ")) }
+                "log" -> if (rest.lowercase() == "clear") return Log(true)
                 "button", "front", "tile" -> {
                     val most = if (word == "button") 3 else 4
                     val n = rest.substringBefore(' ').toIntOrNull()

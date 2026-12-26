@@ -88,18 +88,34 @@ class SyncTest {
     @Test fun sharedTicks() {
         val all = org.json.JSONArray(File("../notes-format/ticks.json").readText()); fun sorted(o: org.json.JSONObject) = org.json.JSONObject().apply { o.keys().asSequence().sorted().forEach { put(it, o.get(it)) } }.toString()
         for (i in 0 until all.length()) all.getJSONObject(i).let { c -> val name = c.getString("name"); val at = java.time.LocalDateTime.parse(c.getString("now"))
-            store.saveItems(listOf(Item("a", false, "a", false, 1, 1, false, sorted(c.getJSONObject("before"))))); Notebook(store).tick("a", at)
-            val t = Notebook(store).tasks.single(); assertEquals(name, sorted(c.getJSONObject("after")), t.extra); assertEquals(name, c.getBoolean("ticked"), t.ticked(at.toLocalDate())); assertEquals(name, false, t.done) }
+            store.saveItems(listOf(Item("a", false, "a", c.optBoolean("done"), 1, 1, false, sorted(c.getJSONObject("before"))))); Notebook(store).tick("a", at)
+            val t = Notebook(store).tasks.single(); assertEquals(name, sorted(c.getJSONObject("after")).takeIf { it != "{}" }.orEmpty(), t.extra); assertEquals(name, c.getBoolean("ticked"), t.ticked(at.toLocalDate())); assertEquals(name, c.getBoolean("ticked") && !c.getJSONObject("before").has("repeat"), t.done) }
+    }
+
+    @Test fun sharedClears() {
+        val all = org.json.JSONArray(File("../notes-format/clears.json").readText())
+        for (i in 0 until all.length()) all.getJSONObject(i).let { c ->
+            fun read(k: String) = Notebook.parse("""{"app":"cli-notes","version":1,"items":[${c.getJSONObject(k).put("changed", 5)}]}""").single()
+            store.saveItems(listOf(read("before"))); Notebook(store).clear(listOf("a")); assertEquals(c.getString("name"), read("after"), Notebook(store).items.single().copy(changed = 5)) }
+    }
+
+    @Test fun doneByDay() {
+        val book = Notebook(store); val d = java.time.LocalDate.of(2027, 1, 4); fun at(n: Long) = d.plusDays(n).atTime(9, 0)
+        book.add(false, listOf(Plan("once", null, null), Plan("sweep", Due(at(0), true), Repeat(1, "day")), Plan("oops", null, null))); val (once, sweep, oops) = book.tasks.map { it.id }
+        book.tick(once, at(0)); book.tick(sweep, at(0)); book.tick(sweep, at(1)); book.tick(oops, at(1)); book.clear(listOf(once))
+        assertEquals(mapOf(d to listOf("once", "sweep"), d.plusDays(1) to listOf("sweep", "oops")), book.done(d, d.plusDays(6))); assertEquals("cleared", listOf("sweep", "oops"), book.tasks.map { it.text })
+        book.delete(listOf(oops)); book.tick(sweep, at(1)); assertEquals("deleting leaves nothing, and unticking takes it back", mapOf(d to listOf("once", "sweep")), book.done(d, d.plusDays(6))); assertFalse("oops" in store.items)
+        store.saveItems(listOf(Item("x", false, "by an older app", true, 1, at(2).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()))); assertEquals(listOf("by an older app"), book.done(d, d.plusDays(6))[d.plusDays(2)])
     }
 
     @Test fun unknownDetailsSurviveThePhone() {
         val due = Item("a", false, "order plate", false, 1, 5, extra = """{"due":"2027-01-05","tags":["work",2]}""")
         Cloud.file.writeText(Notebook.write(listOf(due))); assertEquals("written and read the same", listOf(due), cloud())
         Sync.use(app, uri); settle(); val book = Notebook(store); assertEquals(due.extra, book.items.single().extra)
-        book.tick("a"); settle(); assertTrue(cloud().single().done); assertEquals("after ticking", due.extra, cloud().single().extra)
-        book.edit("a", "order two plates"); settle(); assertEquals("after editing", due.extra, cloud().single().extra)
+        book.tick("a"); settle(); assertTrue(cloud().single().done); val ticked = due.finished(java.time.LocalDate.now()).extra; assertEquals("after ticking", ticked, cloud().single().extra)
+        book.edit("a", "order two plates"); settle(); assertEquals("after editing", ticked, cloud().single().extra)
         val old = book.items; book.delete(listOf("a")); settle(); assertEquals("a deletion keeps nothing", "", cloud().single().extra); assertFalse("2027" in Cloud.file.readText())
-        book.restore(old); settle(); assertEquals("undo brings it back", due.extra, cloud().single().extra)
+        book.restore(old); settle(); assertEquals("undo brings it back", ticked, cloud().single().extra)
     }
 
     @Test fun laterChangeWinsAndDeletionsStay() {

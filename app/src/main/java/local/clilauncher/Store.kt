@@ -84,10 +84,15 @@ class Store(c: Context) {
     var tiles get() = list("tiles").takeIf { it.size == 4 } ?: listOf("note", "timer 10", "desk", "tasks"); set(v) = save("tiles", v)
     /** One word to the commands it runs, one on each line. */
     var routines get() = map("routines"); set(v) = save("routines", v)
+    /** One word to the tasks it adds, one on each line. */
+    var lists get() = map("lists"); set(v) = save("lists", v)
     /** Show connected Bluetooth devices in the battery box, in place of the phone. */
-    /** Whether tasks with a time notify when it comes. Up to [dueSeen] they already have. */
+    /** Whether tasks with a time notify when it comes. Ones from before [dueSeen] never do, and [dueRung] has those that have, as "id|when". */
     var dueAlerts get() = p.getBoolean("dueAlerts", true); set(v) = p.edit().putBoolean("dueAlerts", v).apply()
     var dueSeen get() = p.getLong("dueSeen", 0); set(v) = p.edit().putLong("dueSeen", v).apply()
+    var dueRung get() = list("dueRung").toSet(); set(v) = save("dueRung", v)
+    /** Mistakes from before this are not shown in the log. */
+    var logFrom get() = p.getLong("logFrom", 0); set(v) = p.edit().putLong("logFrom", v).apply()
     var gear get() = p.getBoolean("gear", true); set(v) = p.edit().putBoolean("gear", v).apply()
     /** Whether a card's sounds start by themselves while studying. The play buttons are always there. */
     var deckSounds get() = p.getBoolean("deckSounds", true); set(v) = p.edit().putBoolean("deckSounds", v).apply()

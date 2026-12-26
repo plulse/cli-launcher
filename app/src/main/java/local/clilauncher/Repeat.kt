@@ -2,9 +2,12 @@ package local.clilauncher
 
 import java.time.LocalDateTime
 
-/** How often a task comes round: every [n] days, weeks or months, or Monday to Friday. [day] is the day of the month, so that the 31st comes back after February. */
+/** How often a task comes round: every [n] days, weeks or months, Monday to Friday, or on the days that [unit] names, such as "mon wed fri". [day] is the day of the month, so that the 31st comes back after February. */
 data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
-    override fun toString() = when (unit) { "weekday" -> unit; "month" -> "$n month $day"; else -> "$n $unit" }
+    override fun toString() = if (on != null) unit else if (unit == "month") "$n month $day" else "$n $unit"
+    /** The days of the week it keeps to, where 0 is Monday, or null for any. */
+    private val on: List<Int>? get() = if (unit == "weekday") listOf(0, 1, 2, 3, 4) else unit.split(' ').map { WEEK.indexOf(it) }.takeIf { -1 !in it }
+    private fun fits(t: LocalDateTime) = on?.contains(t.dayOfWeek.value - 1) != false
 
     val words get() = if (unit == "month" && n % 12 == 0) each(n / 12, "year") else each(n, unit)
     private fun each(n: Int, u: String) = if (n == 1) "every $u" else "every $n ${u}s"
@@ -15,7 +18,7 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
      */
     fun next(due: Due, slot: Due?, now: LocalDateTime): Due {
         val from = slot ?: due; val after = maxOf(from.at, due.at)
-        return generateSequence(1L) { it + 1 }.map { from.copy(at = step(from.at, it)) }.first { it.at > after && !it.late(now) && (unit != "weekday" || it.at.dayOfWeek.value < 6) }
+        return generateSequence(1L) { it + 1 }.map { from.copy(at = step(from.at, it)) }.first { it.at > after && !it.late(now) && fits(it.at) }
     }
 
     private fun step(t: LocalDateTime, k: Long) = when (unit) {
@@ -25,10 +28,15 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
     }
 
     companion object {
+        private val WEEK = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
         private val FORM = Regex("([1-9]\\d{0,2}) (day|week)|([1-9]\\d{0,2}) (month) ([1-9]|[12]\\d|3[01])|(weekday)")
-        fun read(s: String): Repeat? = FORM.matchEntire(s)?.groupValues?.let { g -> if (g[6].isNotEmpty()) Repeat(1, "weekday") else if (g[4].isNotEmpty()) Repeat(g[3].toInt(), "month", g[5].toInt()) else Repeat(g[1].toInt(), g[2]) }
+        /** Two to six days of the week, in order. */
+        private fun named(s: String): Repeat? { val l = s.split(' ').map { WEEK.indexOf(it) }; return Repeat(1, s).takeIf { l.size in 2..6 && l.first() >= 0 && l.zipWithNext().all { (a, b) -> a < b } } }
+        fun read(s: String): Repeat? = FORM.matchEntire(s)?.groupValues?.let { g -> if (g[6].isNotEmpty()) Repeat(1, "weekday") else if (g[4].isNotEmpty()) Repeat(g[3].toInt(), "month", g[5].toInt()) else Repeat(g[1].toInt(), g[2]) } ?: named(s)
 
         private val UNITS = Regex("(?:(\\d{1,3})(?:nd|rd|th)? |(other|second) )?(day|weekday|week|month|year)s?(?: (.+))?")
+        private const val NAME = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:days?)?"
+        private val SOME = Regex("($NAME(?:(?: ?, ?and | ?, ?| ?& ?| and | to | ?- ?| )$NAME)+)(?: (.+))?")
         private val DAYS = Regex("(?:(other|second|2nd) )?((?:mon|tue|wed|thu|fri|sat|sun)[a-z]*(?: .+)?)")
         private val NTH = Regex("(?:on )?(?:the )?(\\d{1,2})(?:st|nd|rd|th)(?: (.+))?")
         private val DATE = Regex("(?:\\d{1,2}(?:st|nd|rd|th)? )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec).*")
@@ -47,6 +55,19 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
             return Plan("", (0L..1L).map { t.copy(at = r.copy(n = 1).step(t.at, it)) }.first { !it.late(now) }, r)
         }
 
+        /** Several days, for "every mon, wed and fri 2pm" or "every tue to thu". */
+        private fun some(names: String, time: String, now: LocalDateTime): Plan? {
+            val l = ArrayList<Int>(); var range = false
+            for (w in Regex("$NAME|to|-").findAll(names).map { it.value }) {
+                if (w == "to" || w == "-") { range = true; continue }
+                val d = WEEK.indexOf(w.take(3)); if (range) { var k = l.last(); while (k != d) { k = (k + 1) % 7; l += k } } else l += d
+                range = false
+            }
+            val t = Due.typed("today $time".trim(), now) ?: return null; val days = l.distinct().sorted()
+            val r = when (days) { listOf(0, 1, 2, 3, 4) -> Repeat(1, "weekday"); (0..6).toList() -> Repeat(1, "day"); listOf(days[0]) -> Repeat(1, "week"); else -> named(days.joinToString(" ") { WEEK[it] }) } ?: return null
+            return Plan("", (0L..7L).map { t.copy(at = t.at.plusDays(it)) }.first { !it.late(now) && it.at.dayOfWeek.value - 1 in days }, r)
+        }
+
         /** Reads what follows "every". [front] is when it starts, if that came first, as in "fri 3pm every week". */
         fun typed(s: String, now: LocalDateTime, front: Due? = null): Plan? {
             val q = s.trim().lowercase()
@@ -58,6 +79,7 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
                 return Due.typed(rest, now)?.let { of(n, unit, it, now) }
             }
             if (front != null) return null
+            SOME.matchEntire(q)?.destructured?.let { (names, time) -> return some(names, time, now) }
             DAYS.matchEntire(q)?.destructured?.let { (other, rest) -> return Due.typed(rest, now)?.let { of(if (other.isEmpty()) 1 else 2, "week", it, now) } }
             if (DATE.matches(q)) return Due.typed(q, now)?.let { of(1, "year", it, now) }
             return NTH.matchEntire(q)?.let { m -> nth(m.groupValues[1].toInt(), m.groupValues[2], 1, now) }

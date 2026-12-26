@@ -96,12 +96,10 @@ class ScreenMoreTest : Screen() {
 
     @Test fun remindersRingOnceAndCanBeDeleted() {
         assertTrue(type("remind 20m check oven").endsWith(": check oven")); type("remind tomorrow 9am call supplier")
-        val am = shadowOf(app.getSystemService(AlarmManager::class.java)); assertEquals(2, am.scheduledAlarms.size)
-        type("reminders"); shot("reminders"); assertEquals(2, texts().count { it == "delete" })
-        val first = Reminders.all(app).first(); assertEquals("check oven", first.what)
-        ReminderReceiver().onReceive(app, Intent().putExtra("id", first.id))
-        assertEquals("check oven", shadowOf(app.getSystemService(android.app.NotificationManager::class.java)).allNotifications.single().extras.getString(Notification.EXTRA_TITLE))
-        assertEquals(1, Reminders.all(app).size); type("reminders"); tap("delete"); assertEquals(0, Reminders.all(app).size); assertEquals(0, am.scheduledAlarms.size)
+        val am = shadowOf(app.getSystemService(AlarmManager::class.java)); val book = Notebook(Store(app)); assertEquals("one alarm, for the next", 1, am.scheduledAlarms.size)
+        assertEquals("they are tasks", listOf("check oven", "call supplier"), book.tasks.map { it.text }); assertTrue(book.tasks.all { it.due!!.timed })
+        type("reminders"); shot("reminders"); assertEquals(2, texts().count { it == "done" }); tap("done"); assertTrue("${texts()}", "done: check oven" in texts()); assertTrue(book.tasks[0].done); tap("undo"); assertFalse(book.tasks[0].done)
+        tap("done"); tap("done"); assertTrue("No reminders. Type remind 3pm <what>." in texts()); assertEquals(0, am.scheduledAlarms.size)
         assertTrue(type("remind 6 x").startsWith("Use: remind"))
     }
 

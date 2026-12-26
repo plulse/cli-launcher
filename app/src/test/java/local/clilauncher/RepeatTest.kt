@@ -20,9 +20,11 @@ class RepeatTest : Screen() {
             "bins every other mon" to "bins|2026-12-28|2 week", "bins every 2 weeks tue 7am" to "bins|2026-12-29T07:00|2 week", "tablets every day 8am" to "tablets|2026-12-26T08:00|1 day", "sweep every day" to "sweep|2026-12-25|1 day",
             "prestart every weekday 6:30am" to "prestart|2026-12-28T06:30|weekday", "rent every month on the 1st" to "rent|2027-01-01|1 month 1", "bas every 3 months 28 jan" to "bas|2027-01-28|3 month 28", "invoice every 31st 5pm" to "invoice|2026-12-31T17:00|1 month 31",
             "rego every 4 mar" to "rego|2027-03-04|12 month 4", "rego due 4 mar every year" to "rego|2027-03-04|12 month 4", "Grease press due every 2 months" to "Grease press|2026-12-25|2 month 25",
-            "order plate fri 2pm" to "order plate|2026-12-25T14:00|").forEach { (q, a) -> assertEquals(a, s(q)) }
-        listOf("check every weld", "every fri 3pm", "test every 3 beams", "bolt every 300", "read every 0 days", "look at every").forEach { assertEquals("$it||", s(it)) }
-        assertEquals("due today 15:00, every week", Plan.split("a every fri 3pm", now).words(now)); assertEquals("every 2 years", Repeat(24, "month", 1).words); assertNull(Plan.typed("every thing", now)); assertEquals("1 week", Plan.typed("fri 2pm every week", now)!!.repeat.toString())
+            "order plate fri 2pm" to "order plate|2026-12-25T14:00|",
+            "gym every mon wed fri 2pm" to "gym|2026-12-25T14:00|mon wed fri", "gym every Mon, Wed and Fri at 9am" to "gym|2026-12-28T09:00|mon wed fri", "bins every tuesday & thursday" to "bins|2026-12-29|tue thu", "toolbox every mon to thu 7am" to "toolbox|2026-12-28T07:00|mon tue wed thu",
+            "prestart every mon-fri" to "prestart|2026-12-25|weekday", "x every sat to mon" to "x|2026-12-26|mon sat sun", "x every mon mon" to "x|2026-12-28|1 week", "x every fri mon" to "x|2026-12-25|mon fri", "x every mon to sun" to "x|2026-12-25|1 day").forEach { (q, a) -> assertEquals(a, s(q)) }
+        listOf("check every weld", "every fri 3pm", "test every 3 beams", "bolt every 300", "read every 0 days", "look at every", "check every mon wed weld").forEach { assertEquals("$it||", s(it)) }
+        assertEquals("due today 15:00, every week", Plan.split("a every fri 3pm", now).words(now)); listOf("wed mon", "mon mon", "mon", "mon  wed", "mon tue wed thu fri sat sun", "mon,wed").forEach { assertNull(it, Repeat.read(it)) }; assertEquals("every mon wed", Repeat.read("mon wed")!!.words); assertEquals("every 2 years", Repeat(24, "month", 1).words); assertNull(Plan.typed("every thing", now)); assertEquals("1 week", Plan.typed("fri 2pm every week", now)!!.repeat.toString())
     }
 
     @Test fun tickingMovesItOn() {
@@ -37,7 +39,7 @@ class RepeatTest : Screen() {
 
     @Test fun notificationButtons() {
         val nm = app.getSystemService(NotificationManager::class.java); val soon = LocalDateTime.now().minusMinutes(1).withSecond(0).withNano(0)
-        fun ring() { Store(app).dueSeen = System.currentTimeMillis() - 600_000; Dues.ring(app) }
+        fun ring() { Store(app).dueSeen = System.currentTimeMillis() - 600_000; Store(app).saveItems(book.items.map { it.copy(changed = 1) }); Dues.ring(app) }
         fun press(k: Int, text: String) { nm.activeNotifications.first { it.notification.extras.getString("android.title") == text }.notification.actions[k].actionIntent.let { Dues.press(app, shadowOf(it).savedIntent) } }
         fun t(s: String) = book.tasks.first { it.text == s }
         book.add(false, "once", Due(soon, true)); book.add(false, "daily", Due(soon, true), Repeat(1, "day")); ring(); assertEquals(2, nm.activeNotifications.size)

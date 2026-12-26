@@ -47,7 +47,7 @@ class DueTest : Screen() {
         val am = app.getSystemService(AlarmManager::class.java); val nm = app.getSystemService(NotificationManager::class.java); val soon = LocalDateTime.now().plusMinutes(3).withSecond(0).withNano(0)
         fun set() = shadowOf(am).scheduledAlarms.any { shadowOf(it.operation).savedIntent.component?.className?.endsWith("DueReceiver") == true }
         book.add(false, "whole day", Due(LocalDate.now().atStartOfDay(), false)); assertFalse("a day alone does not notify", set()); book.add(false, "ring Sample", Due(soon, true)); assertTrue(set())
-        Dues.ring(app); assertEquals("too early", 0, nm.activeNotifications.size); val t = book.tasks[1]; book.due(t.id, Due(LocalDateTime.now().minusMinutes(1), true)); Store(app).dueSeen = System.currentTimeMillis() - 600_000
+        Dues.ring(app); assertEquals("too early", 0, nm.activeNotifications.size); val t = book.tasks[1]; Store(app).dueSeen = System.currentTimeMillis() - 600_000; Store(app).saveItems(listOf(book.tasks[0], t.with("due", "${Due.minute(LocalDateTime.now().minusMinutes(2))}").copy(changed = 1)))
         Dues.ring(app); assertEquals(1, nm.activeNotifications.size); assertEquals(listOf("done", "in 1 hour"), nm.activeNotifications[0].notification.actions.map { it.title }); Dues.ring(app); assertEquals("once", 1, nm.activeNotifications.size); book.tick(t.id); assertEquals("ticking takes it away", 0, nm.activeNotifications.size)
         book.add(false, "again", Due(soon, true)); assertTrue(set()); type("options"); tap("notes + backup"); tap("tasks due"); assertFalse(Store(app).dueAlerts); assertFalse("switched off", set())
     }

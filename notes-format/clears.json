@@ -1,0 +1,4 @@
+[
+{"name": "cleared after being ticked", "before": {"id": "a", "kind": "task", "text": "order plate", "done": true, "made": 1, "deleted": false, "due": "2027-01-05", "finished": ["2027-01-05"], "pinned": true}, "after": {"id": "a", "kind": "task", "text": "", "done": false, "made": 1, "deleted": true, "finished": ["2027-01-05"], "was": "order plate"}},
+{"name": "one that used to repeat", "before": {"id": "a", "kind": "task", "text": "sweep #shop", "done": true, "made": 1, "deleted": false, "finished": ["2027-01-04", "2027-01-05"]}, "after": {"id": "a", "kind": "task", "text": "", "done": false, "made": 1, "deleted": true, "finished": ["2027-01-04", "2027-01-05"], "was": "sweep #shop"}}
+]
