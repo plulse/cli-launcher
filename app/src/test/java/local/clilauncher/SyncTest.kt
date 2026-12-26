@@ -53,6 +53,26 @@ class SyncTest {
     private fun words(l: List<Item>) = l.filter { !it.gone }.map { it.text }
     private fun item(id: String, text: String, changed: Long, gone: Boolean = false, done: Boolean = false) = Item(id, false, text, done, 1, changed, gone)
 
+    /** The same cases every app that shares the file has to pass. */
+    @Test fun sharedCases() {
+        val all = org.json.JSONArray(File("../notes-format/cases.json").readText()); assertTrue(all.length() > 5)
+        fun items(o: org.json.JSONObject, k: String) = Notebook.parse("{\"app\":\"cli-notes\",\"version\":1,\"items\":${o.getJSONArray(k)}}")
+        for (i in 0 until all.length()) all.getJSONObject(i).let { c ->
+            val a = items(c, "a"); val b = items(c, "b"); val right = items(c, "merged")
+            assertEquals(c.getString("name"), right, Notebook.merge(a, b, c.getLong("now"))); assertEquals(c.getString("name") + ", swapped", right, Notebook.merge(b, a, c.getLong("now")))
+        }
+    }
+
+    @Test fun unknownDetailsSurviveThePhone() {
+        val due = Item("a", false, "order plate", false, 1, 5, extra = """{"due":"2027-01-05","tags":["work",2]}""")
+        Cloud.file.writeText(Notebook.write(listOf(due))); assertEquals("written and read the same", listOf(due), cloud())
+        Sync.use(app, uri); settle(); val book = Notebook(store); assertEquals(due.extra, book.items.single().extra)
+        book.tick("a"); settle(); assertTrue(cloud().single().done); assertEquals("after ticking", due.extra, cloud().single().extra)
+        book.edit("a", "order two plates"); settle(); assertEquals("after editing", due.extra, cloud().single().extra)
+        val old = book.items; book.delete(listOf("a")); settle(); assertEquals("a deletion keeps nothing", "", cloud().single().extra); assertFalse("2027" in Cloud.file.readText())
+        book.restore(old); settle(); assertEquals("undo brings it back", due.extra, cloud().single().extra)
+    }
+
     @Test fun laterChangeWinsAndDeletionsStay() {
         val now = 1_000_000L
         val phone = listOf(item("a", "new words", 20), item("b", "", 30, gone = true), item("c", "phone only", 5))
