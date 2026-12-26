@@ -125,7 +125,7 @@ class CoverActivity : Activity() {
 
     private fun showNotes() {
         notes.removeAllViews()
-        val g = NoteFeed.groups
+        val g = NoteFeed.inOrder(this)
         if (g.isEmpty()) notes.addView(text(if (NoteFeed.service == null) "notifications not connected" else "no notifications", DIM).apply { setPadding(0, dp(10), 0, dp(10)) })
         // Anyone can pick up a locked phone, so it only shows how many there are.
         val private = getSystemService(KeyguardManager::class.java).isKeyguardLocked

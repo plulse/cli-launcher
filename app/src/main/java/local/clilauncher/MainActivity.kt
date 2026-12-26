@@ -552,6 +552,7 @@ open class MainActivity : Activity() {
     private fun needsHome(c: Cmd): Boolean = when (c) {
         Cmd.Apps, Cmd.Icons, Cmd.Unhide, Cmd.Setup, Cmd.Tasks, Cmd.Widgets, Cmd.Desk -> true
         is Cmd.Options, is Cmd.Key, is Cmd.Tile, is Cmd.Transparency, is Cmd.Background, is Cmd.Favourite, is Cmd.Move, is Cmd.Hide, is Cmd.Search -> true
+        is Cmd.Quiet -> c.app.isEmpty()
         is Cmd.RunRoutine -> store.routines[c.word].orEmpty().lines().any { understand(it).let { s -> s !is Cmd.RunRoutine && needsHome(s) } }
         else -> false
     }
@@ -616,6 +617,7 @@ open class MainActivity : Activity() {
     private fun homeOptions(): Unit = sheet("home", "options", { options() }) {
         it.addView(row("home panel", store.pages.joinToString(", ")) { choosePages() })
         it.addView(row("favourites", "how to change") { favouritesHelp() })
+        it.addView(row("quiet apps", store.quiet.size.let { n -> if (n == 0) "none" else "$n" }) { quietApps() })
         it.addView(row("bluetooth batteries", if (!store.gear) "off" else if (Gears.allowed(this)) "on" else "tap to allow") { if (store.gear && !Gears.allowed(this)) askGear { homeOptions() } else { store.gear = !store.gear; gears.look(); homeOptions() } })
         if ("anki" in store.pages) {
             it.addView(row("anki deck", "change") { say {}; store.page = "anki"; pages.refresh(); anki.pick() })
@@ -774,10 +776,10 @@ open class MainActivity : Activity() {
     private fun showNotes() {
         notes.removeAllViews(); deskNotes.removeAllViews()
         if (!notesAllowed()) { notes.addView(row("tap to allow notifications") { askNotes() }); return }
-        val g = NoteFeed.groups
-        if (g.isEmpty()) notes.addView(text("none", DIM))
-        g.take(5).forEachIndexed { i, n ->
-            val name = apps.byPackage(n.pkg, n.user)?.label ?: CoverWidget.label(this, n.pkg)
+        val (g, quiet) = NoteFeed.split(store)
+        if (g.isEmpty() && quiet.isEmpty()) notes.addView(text("none", DIM))
+        fun show(n: NoteGroup, desk: Boolean) {
+            val name = named(n)
             fun line() = row(name + if (n.items.size > 1) " ${n.items.size}" else "", n.items[0].title.replace('\n', ' ')) {
                 if (!NoteFeed.open(this, n)) apps.byPackage(n.pkg, n.user)?.let { open(it) }
             }.apply { setOnLongClickListener { NoteFeed.dismiss(n.items); true } }
@@ -785,9 +787,34 @@ open class MainActivity : Activity() {
             val asks = n.items.filter { it.reply != null }
             notes.addView(if (asks.isEmpty()) line() else LinearLayout(this).apply {
                 addView(line(), LinearLayout.LayoutParams(0, WRAP, 1f)); addView(button("reply") { chooseReply(name, asks) }.apply { setTextColor(DIM) })
-            }); if (i < 3) deskNotes.addView(line())
+            }); if (desk) deskNotes.addView(line())
         }
+        g.take(5).forEachIndexed { i, n -> show(n, i < 3) }
         if (g.size > 5) notes.addView(text("and ${g.size - 5} more", DIM))
+        // One line for all the quiet apps. Tapping it shows them until it is tapped again.
+        if (quiet.isEmpty()) quietOpen = false else notes.addView(row(if (quietOpen) "- quiet" else "+ quiet", quiet.joinToString(", ") { named(it) + if (it.items.size > 1) " ${it.items.size}" else "" }) { quietOpen = !quietOpen; showNotes() }
+            .apply { for (i in 0 until childCount) (getChildAt(i) as? TextView)?.setTextColor(DIM) })
+        if (quietOpen) quiet.forEach { show(it, false) }
+    }
+
+    private var quietOpen = false
+    private fun named(n: NoteGroup) = apps.byPackage(n.pkg, n.user)?.label ?: CoverWidget.label(this, n.pkg)
+
+    private fun quiet(q: String, on: Boolean) {
+        // Some notifications come from parts of Android that are not in the list of apps.
+        val x = apps.find(q).firstOrNull()?.let { NoteFeed.name(it.pkg, it.user) to it.label } ?: NoteFeed.groups.firstOrNull { named(it).startsWith(q.lowercase()) }?.let { NoteFeed.name(it.pkg, it.user) to named(it) }
+        if (x == null) { tell("Not found: $q. Try help.", WARN); return }
+        val (key, name) = x
+        if (!on && key !in store.quiet) { tell("$name is not quiet."); return }
+        setQuiet(key, on); tell(if (on) "$name is quiet: its notifications fold into one line. Type loud $name to bring them back." else "$name is loud again")
+    }
+    private fun setQuiet(key: String, on: Boolean) { store.quiet = if (on) store.quiet + key else store.quiet - key; if (!floating) showNotes(); CoverWidget.update(this) }
+
+    private fun quietApps(): Unit = sheet("quiet", "home screen", { homeOptions() }) { o ->
+        val l = store.quiet.map { k -> k to (apps.all.firstOrNull { NoteFeed.name(it.pkg, it.user) == k }?.label ?: CoverWidget.label(this, k.substringBefore('#'))) }.sortedBy { it.second }
+        o.addView(text(if (l.isEmpty()) "No quiet apps. Type quiet <app> to fold its notifications into one line." else "their notifications fold into one line. Tap one to bring it back", DIM))
+        l.forEach { (k, n) -> o.addView(row(n, "quiet") { setQuiet(k, false); quietApps() }) }
+        o.addView(row("add one") { fill("quiet ") })
     }
 
     // ---- answering a message
@@ -1108,6 +1135,7 @@ open class MainActivity : Activity() {
             is Cmd.Done -> doneTasks(c.which)
             is Cmd.Streaks -> streaks(c.words)
             Cmd.Review -> review()
+            is Cmd.Quiet -> if (c.app.isEmpty()) quietApps() else quiet(c.app, c.on)
             is Cmd.Log -> if (c.clear) { Faults.clear(this); tell("log cleared") } else log()
             is Cmd.Text -> person(c.who, "text ${c.who} ${c.message}") { start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", c.message)) }
             is Cmd.Navigate -> if (!start(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(c.place))), quiet = true)) start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(c.place))))
@@ -1367,6 +1395,7 @@ open class MainActivity : Activity() {
             kill <app>
             torch
             clear                notifications
+            quiet <app>, loud <app>  fold its notifications
             apps, icons          the drawer
             fav <app>, unfav <app>
             play, pause, next, prev

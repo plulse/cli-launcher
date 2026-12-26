@@ -80,6 +80,8 @@ class BeyondTest : Screen() {
         val book = { Notebook(Store(app)) }
         text("TextNote", Intent.EXTRA_PROCESS_TEXT, "check\n the  welds"); assertEquals(listOf("check the welds"), book().notes.map { it.text }); assertEquals("note saved", ShadowToast.getTextOfLatestToast())
         text("ShareTask", Intent.EXTRA_TEXT, "https://example.com/a"); assertEquals(listOf("https://example.com/a"), book().tasks.map { it.text })
+        text("ShareTask", Intent.EXTRA_TEXT, "order plate tomorrow 2pm"); book().tasks[1].let { assertEquals("order plate", it.text); assertEquals("due tomorrow 14:00", it.due!!.words(LocalDateTime.now())) }; assertEquals("task added, due tomorrow 14:00", ShadowToast.getTextOfLatestToast())
+        text("ShareTask", Intent.EXTRA_TEXT, "Can we meet tomorrow at 2pm, at the yard?"); book().tasks[2].let { assertEquals("Can we meet tomorrow at 2pm, at the yard?", it.text); assertTrue(it.due!!.timed) }
         text("ShareNote", Intent.EXTRA_TEXT, null); assertEquals("There is no text in that.", ShadowToast.getTextOfLatestToast()); assertEquals(1, book().notes.size)
         text("ShareNote", Intent.EXTRA_TEXT, "a".repeat(9000)); assertEquals(5000, book().notes[1].text.length)
         text("TextNote", Intent.EXTRA_PROCESS_TEXT, "clear"); assertEquals("kept, not run", "clear", book().notes[2].text)
@@ -87,6 +89,17 @@ class BeyondTest : Screen() {
         assertEquals("176.37 lb", app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text); assertTrue(a.isFinishing)
         assertNull(text("TextUnits", Intent.EXTRA_PROCESS_TEXT, "no sizes")); val e = text("TextEvent", Intent.EXTRA_PROCESS_TEXT, "Can we meet on 12 Jan 2pm, at the yard?")!!
         assertEquals("Can we meet on 12 Jan 2pm, at the yard?", e.getStringExtra(CalendarContract.Events.TITLE)); assertTrue(e.hasExtra(CalendarContract.EXTRA_EVENT_END_TIME)); assertFalse(text("TextEvent", Intent.EXTRA_PROCESS_TEXT, "site visit")!!.hasExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME))
+    }
+    @Test fun timesInSharedText() {
+        val now = LocalDateTime.of(2026, 12, 25, 10, 0) // a Friday
+        for ((q, want) in listOf(
+            "order plate fri 2pm" to "order plate|2026-12-25T14:00", "order plate fri" to "order plate|2027-01-01", "timesheet every fri 3pm" to "timesheet|2026-12-25T15:00|1 week", "ring Sample at 3:30" to "ring Sample|2026-12-26T03:30",
+            "The crane comes Monday at 2pm, ok?" to "The crane comes Monday at 2pm, ok?|2026-12-28T14:00", "Audit on 12 January 2027 at 9am in the shed" to "Audit on 12 January 2027 at 9am in the shed|2027-01-12T09:00",
+            "On site Monday for the pour, then toolbox talk Tuesday 7am in the shed" to "On site Monday for the pour, then toolbox talk Tuesday 7am in the shed|2026-12-29T07:00", "Quote is due tomorrow for the client" to "Quote is due tomorrow for the client|2026-12-26",
+            "Print the drawing at 1:50" to "Print the drawing|2026-12-26T01:50", "drawing 12, scale 1:50" to "drawing 12, scale 1:50", "scale 1:50 on A3" to "scale 1:50 on A3", "scale 1:50 on A3, by Monday please" to "scale 1:50 on A3, by Monday please|2026-12-28",
+            "he sat down with them" to "he sat down with them", "4/5 of the plates are cut" to "4/5 of the plates are cut", "bolts at 12.50 each" to "bolts at 12.50 each", "you may 5 or 6 times" to "you may 5 or 6 times|2027-05-05",
+            "Invoice from 12 December is still open" to "Invoice from 12 December is still open", "sent 3/11/2026 9am from site" to "sent 3/11/2026 9am from site", "https://example.com/a" to "https://example.com/a", "12 bolts" to "12 bolts",
+        )) assertEquals(q, want, Plan.shared(q, now).let { listOfNotNull(it.text, it.due, it.repeat).joinToString("|") })
     }
     private fun offered(action: String) = app.packageManager.queryIntentActivities(Intent(action).setType("text/plain"), 0).filter { it.activityInfo.packageName == app.packageName }.map { it.activityInfo.name.substringAfterLast('.') }.toSet()
     @Test fun menusCanBeShortened() {

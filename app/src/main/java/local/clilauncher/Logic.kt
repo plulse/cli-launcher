@@ -129,6 +129,8 @@ sealed interface Cmd {
     /** Empty for every repeating task. */
     data class Streaks(val words: String) : Cmd
     data object Review : Cmd
+    /** Empty for the list of quiet apps. */
+    data class Quiet(val app: String, val on: Boolean) : Cmd
     data object Lists : Cmd
     data class NewList(val word: String, val items: List<String>) : Cmd
     data class ShowList(val word: String) : Cmd
@@ -191,6 +193,7 @@ sealed interface Cmd {
                 "done" -> return Done("today")
                 "streak" -> return Streaks("")
                 "week" -> return Review
+                "quiet", "loud" -> return Quiet("", word == "quiet")
                 "log" -> return Log(false)
                 "event" -> return Usage(EVENT)
                 "widgets" -> return Widgets
@@ -244,6 +247,7 @@ sealed interface Cmd {
                 }
                 "search" -> return Search(rest)
                 "streak" -> return Streaks(rest)
+                "quiet", "loud" -> return Quiet(rest, word == "quiet")
                 "done" -> return rest.lowercase().removePrefix("this ").let { if (it in DONE) Done(it) else Usage("done, then " + DONE.joinToString(", ")) }
                 "log" -> if (rest.lowercase() == "clear") return Log(true)
                 "button", "front", "tile" -> {

@@ -31,7 +31,7 @@ class CoverWidget : AppWidgetProvider() {
             setChronometer(R.id.timer, SystemClock.elapsedRealtime() + left, "timer %s", left > 0)
             setChronometerCountDown(R.id.timer, true)
             val rows = listOf(Triple(R.id.row1, R.id.name1, R.id.count1), Triple(R.id.row2, R.id.name2, R.id.count2), Triple(R.id.row3, R.id.name3, R.id.count3))
-            val groups = NoteFeed.groups
+            val groups = NoteFeed.inOrder(c)
             rows.forEachIndexed { i, (row, name, count) ->
                 val g = groups.getOrNull(i)
                 setViewVisibility(row, if (g == null) View.GONE else View.VISIBLE)

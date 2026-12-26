@@ -114,6 +114,30 @@ data class Plan(val text: String, val due: Due?, val repeat: Repeat?) {
             return Due.split(s, now).let { (t, d) -> Plan(t, d, null) }
         }
 
+        /** Might as well be a scale, such as 1:50, or a price. */
+        private val DOUBT = Regex("\\d{1,2}[:.]\\d{2}|at \\d{1,2}\\.\\d{2}", RegexOption.IGNORE_CASE)
+        private val DAY = Regex("(?:on )?(?:today|tomorrow|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\\d{1,2}(?:st|nd|rd|th)? ${Booking.MONTH}.*|${Booking.MONTH} \\d.*)", RegexOption.IGNORE_CASE)
+
+        /**
+         * The same for text from another app, where the time can be anywhere. If it isn't at the end, all the words stay.
+         * Nobody looks it over before it is saved, so anything in doubt is left out, and so is a time that has passed.
+         */
+        fun shared(s: String, now: LocalDateTime): Plan {
+            val w = s.trim().split(Regex("\\s+")).map { it.trim(',', '.', ';', '(', ')', '?', '!') }
+            val p = split(s, now)
+            if (p.due != null && !p.due.late(now) && !DOUBT.matches(w.drop(p.text.split(' ').size).joinToString(" "))) return p
+            val found = ArrayList<Due>(); var i = 0
+            while (i < w.size) {
+                val t = w.drop(i).take(8).joinToString(" ") + " x"; val b = Booking.read(t, now); if (b == null) { i++; continue }
+                val said = t.dropLast(b.what.length).trim(); val d = Due(b.start, b.end != null)
+                // A date without a year that comes round so much later was more likely this year's.
+                if (!d.late(now) && (Regex("20\\d\\d").containsMatchIn(said) || d.at < now.plusMonths(6)) && if (d.timed) !DOUBT.matches(said) else DAY.matches(said)) found += d
+                // Its words are used up, so the 9am of a day that has passed isn't read again as the next 9am.
+                i += maxOf(1, said.split(' ').size)
+            }
+            return Plan(s, found.firstOrNull { it.timed } ?: found.firstOrNull(), null)
+        }
+
         /** Reads a timing that is all of [s]. */
         fun typed(s: String, now: LocalDateTime): Plan? = if (Regex("\\bevery\\b", RegexOption.IGNORE_CASE).containsMatchIn(s)) split("x $s", now).takeIf { it.text == "x" && it.repeat != null } else Due.typed(s, now)?.let { Plan("", it, null) }
     }

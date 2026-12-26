@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.UserHandle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -27,6 +28,13 @@ object NoteFeed {
             .sortedByDescending { it.items[0].time }
         watchers.toList().forEach { it() }
     }
+
+    /** How [Store.quiet] names an app. */
+    fun name(pkg: String, user: UserHandle) = pkg + if (user == Process.myUserHandle()) "" else "#${user.hashCode()}"
+    /** The apps that show as usual, then the quiet ones. */
+    fun split(s: Store): Pair<List<NoteGroup>, List<NoteGroup>> { val q = s.quiet; return groups.partition { name(it.pkg, it.user) !in q } }
+    /** For the front screen, where only the first few fit. */
+    fun inOrder(c: Context) = split(Store(c)).let { (loud, quiet) -> loud + quiet }
 
     fun open(c: Context, g: NoteGroup, screen: Int = 0): Boolean {
         val n = g.items[0]

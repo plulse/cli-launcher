@@ -85,7 +85,7 @@ object Menus {
     fun use(a: Activity, what: String, text: String) { when (what) {
         "Units" -> Units.common(text).let { l -> if (l.isEmpty()) toast(a, "No size with a unit in that, such as 25 mm.") else a.startActivity(RunActivity.intent(a).putStringArrayListExtra(RunActivity.SHOW, ArrayList(l))) }
         "Event" -> try { a.startActivity(Agenda.create(Booking.within(text, LocalDateTime.now()), text.take(120)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { toast(a, "No calendar app can do that.") }
-        "Task" -> { Notebook(Store(a)).add(false, text); toast(a, "task added") }
+        "Task" -> { val now = LocalDateTime.now(); val p = Plan.shared(text, now); Notebook(Store(a)).add(false, p.text, p.due, p.repeat); toast(a, if (p.due == null) "task added" else "task added, " + p.words(now)) }
         else -> { Notebook(Store(a)).add(true, text); toast(a, "note saved") }
     } }
     fun toast(c: Context, s: String) = Toast.makeText(c, s, Toast.LENGTH_SHORT).show()

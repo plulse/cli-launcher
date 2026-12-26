@@ -97,7 +97,7 @@ object Booking {
     class Slot(val start: LocalDateTime, val end: LocalDateTime?, val what: String)
 
     private val months = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-    private const val MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+    const val MONTH = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
     private const val YEAR = "(?: (20\\d{2}))?"
     private fun head(s: String) = Regex("(?:on )?$s(?: (.*))?", RegexOption.IGNORE_CASE)
     private val word = head("(today|tomorrow)")

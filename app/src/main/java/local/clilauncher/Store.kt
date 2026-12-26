@@ -86,6 +86,8 @@ class Store(c: Context) {
     var routines get() = map("routines"); set(v) = save("routines", v)
     /** One word to the tasks it adds, one on each line. */
     var lists get() = map("lists"); set(v) = save("lists", v)
+    /** Packages whose notifications fold into one line, with "#" and the profile for one that is not the main user's. */
+    var quiet get() = list("quiet").toSet(); set(v) = save("quiet", v)
     /** Show connected Bluetooth devices in the battery box, in place of the phone. */
     /** Whether tasks with a time notify when it comes. Ones from before [dueSeen] never do, and [dueRung] has those that have, as "id|when". */
     var dueAlerts get() = p.getBoolean("dueAlerts", true); set(v) = p.edit().putBoolean("dueAlerts", v).apply()

@@ -129,6 +129,19 @@ class ScreenTest : Screen() {
         assertEquals(listOf("n0"), NoteListener.pick(listOf(sbn(0, true))).map { it.title })
     }
 
+    @Test fun quietAppsFoldIntoOneLine() {
+        assertTrue(type("quiet").startsWith("No quiet apps")); assertEquals("messages is not quiet.", type("loud messages")); assertTrue(type("quiet zzz").startsWith("Not found"))
+        assertTrue(type("quiet outlook").startsWith("outlook is quiet")); var t = texts(); shot("quiet"); assertTrue("$t", t.containsAll(listOf("messages", "+ quiet", "outlook 2"))); assertFalse("$t", "Sample: quote" in t)
+        assertEquals("nothing is taken away", 3, NoteFeed.groups.sumOf { it.items.size })
+        tap("+ quiet"); shot("quiet-open"); assertTrue("Sample: quote" in texts()); tap("- quiet"); assertFalse("Sample: quote" in texts())
+        type("quiet messages"); assertTrue("all of them quiet: ${texts()}", "messages, outlook 2" in texts()); assertFalse("none" in texts()); type("loud messages")
+        NoteFeed.set(NoteFeed.groups.flatMap { it.items } + note("com.microsoft.office.outlook", "Sample: newest", 9)); assertEquals("the front screen has quiet ones last", listOf("com.google.android.apps.messaging", "com.microsoft.office.outlook"), NoteFeed.inOrder(app).map { it.pkg })
+        open(); assertTrue("kept after a restart", "+ quiet" in texts()); type("quiet"); shot("quiet-list"); assertTrue("$t", "< home screen" in texts())
+        assertTrue(a.window.decorView.let { "outlook" in texts(it) }); type("loud outlook"); assertTrue("Sample: newest" in texts()); assertFalse("+ quiet" in texts()); assertTrue(Store(app).quiet.isEmpty())
+        // One that is not in the list of apps.
+        NoteFeed.set(listOf(note("com.example.shop", "Sample: sale", 1))); settle(); assertTrue(type("quiet com.example").startsWith("com.example.shop is quiet")); assertTrue("+ quiet" in texts()); assertEquals("com.example.shop is loud again", type("loud com.example")); type("quiet messages"); type("quiet"); tap("quiet"); assertTrue("tapping it in the list: ${Store(app).quiet}", Store(app).quiet.isEmpty())
+    }
+
     @Test fun buttonsUnderThePrompt() {
         val t = texts(); assertTrue("$t", t.containsAll(listOf("apps", "today", "timer", "torch", "options")))
         type("note check welds"); type("tasks"); assertTrue("1. check welds" in texts()); back(); assertFalse("1. check welds" in texts())
