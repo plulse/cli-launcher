@@ -218,6 +218,32 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         flick(.2f, .9f); assertEquals("notes", a.sideOpen)
     }
 
+    @Test fun laptopModePutsTheCardAboveTheFold() {
+        val h = a.window.decorView.height; val crease = android.graphics.Rect(0, h / 2, a.window.decorView.width, h / 2)
+        fun top(s: String) = IntArray(2).also { find(s)!!.getLocationInWindow(it) }[1]
+        fun above(s: String) = assertTrue("$s is above the fold", top(s) >= 0 && top(s) + find(s)!!.height <= h / 2)
+        fun below(s: String) = assertTrue("$s is below the fold", top(s) >= h / 2 && top(s) + find(s)!!.height <= top("> "))
+        val q = "<span style='font-size:50px'><ruby>\u76ee\u7acb\u3064<rt>\u3081\u3060\u3064</rt></ruby></span>[sound:a.mp3]"
+        val long = (1..40).joinToString("<br>") { "line $it" }
+        anki(Triple(41, q, "$q<hr id=answer>to stand out<br>She stands out because she is tall.[sound:b.mp3]"), Triple(42, "Short", long)); FakeAnki.deck = "Core 2k/6k Japanese"; FakeAnki.counts = "[27,48,10]"
+        Store(app).apply { pages = listOf("favourites", "anki"); page = "anki" }; open()
+        a.folded(crease); settle(); shot("laptop-anki-allow"); below("tap to allow AnkiDroid"); above("AnkiDroid is not allowed yet.")
+        shadowOf(app).grantPermissions(Anki.ALLOW); open(); a.folded(crease); soon("Core 2k/6k Japanese"); settle(); shot("laptop-anki-decks"); above("choose a deck"); below("Core 2k/6k Japanese")
+        tap("Core 2k/6k Japanese"); type("version"); soon("show answer"); settle(); shot("laptop-anki-question")
+        above("\u76ee\u7acb\u3064"); below("show answer"); below("play"); below("Core 2k/6k Japanese"); assertFalse("the clock's keys are gone: ${texts()}", "prev" in texts())
+        // A tap on the card turns it. Opening and folding the phone keeps it as it was.
+        target("\u76ee\u7acb\u3064").performClick(); settle(); shot("laptop-anki-answer"); above("\u76ee\u7acb\u3064"); above("to stand out\nShe stands out because she is tall."); below("play 1"); below("play 2"); below("good\n1d")
+        val big = (find("\u76ee\u7acb\u3064") as TextView).textSize
+        a.folded(null); settle(); assertTrue("${texts()}", "phone" !in texts() && "good\n1d" in texts() && "to stand out\nShe stands out because she is tall." in texts()); assertTrue(big > (find("\u76ee\u7acb\u3064") as TextView).textSize)
+        a.folded(crease); settle(); tap("good\n1d"); soon("Short"); settle(); assertEquals(listOf(41L to 3), FakeAnki.graded); above("Short"); tap("show answer"); shot("laptop-anki-long")
+        // Too long to fit, so it scrolls inside the card and the keys stay where they are.
+        below("easy\n4d"); val card = find(texts().first { it.startsWith("line 1") })!!; var up = card.parent; while (up !is android.widget.ScrollView) up = up.parent
+        assertTrue("it scrolls", up.canScrollVertically(1)); assertTrue(IntArray(2).also { up.getLocationInWindow(it) }[1] + up.height <= h / 2)
+        tap("again\n<1m"); soon("Nothing left to study in this deck for now."); settle(); above("Nothing left to study in this deck for now."); shot("laptop-anki-done")
+        // With favourites chosen, laptop mode is the clock as before.
+        Store(app).page = "favourites"; open(); a.folded(crease); settle(); below("prev"); assertFalse("${texts()}", "Core 2k/6k Japanese" in texts())
+    }
+
     @Test fun swipingTheBoxChangesPage() {
         install("AnkiDroid", Anki.PKG); Store(app).pages = listOf("favourites", "anki"); open()
         assertTrue("phone" in texts()); flick(.8f, .3f); assertEquals("anki", Store(app).page); assertEquals(null, a.sideOpen); assertFalse("phone" in texts()); assertTrue("tap to allow AnkiDroid" in texts())

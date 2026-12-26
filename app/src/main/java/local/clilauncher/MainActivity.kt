@@ -107,7 +107,8 @@ open class MainActivity : Activity() {
     private lateinit var widgetSide: WidgetSide
     val sideOpen get() = when (sides.open) { null -> null; notesSide -> "notes"; else -> "widgets" }
     private lateinit var desk: LinearLayout
-    private lateinit var deskTop: LinearLayout
+    private lateinit var deskTop: FrameLayout
+    private lateinit var deskOwn: List<View>
     private lateinit var deskClock: TextView
     private lateinit var deskDate: TextView
     private lateinit var deskTimer: TextView
@@ -256,7 +257,7 @@ open class MainActivity : Activity() {
             addView(r, LinearLayout.LayoutParams(0, MATCH, 1f).apply { bottomMargin = dp(8); marginStart = dp(5) })
         }
         anki = AnkiPage(this, store)
-        pages = Pages(this, store, mapOf("favourites" to favourites, "anki" to anki)) { if (it != "anki") anki.quiet() else if (resumed) anki.back() }.apply { panels += this; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) } }
+        pages = Pages(this, store, mapOf("favourites" to favourites, "anki" to anki)) { if (it != "anki") anki.quiet() else if (resumed) anki.back(); if (::desk.isInitialized) deskPage(it) }.apply { panels += this; layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(8) } }
         home = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             addView(column().apply { setPadding(dp(6), 0, dp(6), 0); addView(panel("clock", top)); addView(pair); addView(panel("notifications", notes)); addView(pages) })
@@ -323,7 +324,7 @@ open class MainActivity : Activity() {
         deskDate = text("", FG, 18f); deskTimer = text("", FG, 18f)
         deskTitle = text("", DIM, 16f).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         deskNotes = column()
-        deskTop = column().apply {
+        val first = column().apply {
             gravity = Gravity.CENTER
             for (v in listOf(deskClock, deskDate, deskTimer, deskTitle)) { v.gravity = Gravity.CENTER; addView(v, LinearLayout.LayoutParams(MATCH, if (v === deskClock) dp(110) else WRAP)) }
         }
@@ -337,8 +338,19 @@ open class MainActivity : Activity() {
                 addView(deskNotes)
             })
         }
-        desk = column().apply { visibility = View.GONE; setPadding(dp(6), 0, dp(6), 0); addView(deskTop, LinearLayout.LayoutParams(MATCH, 0)); addView(bottom, LinearLayout.LayoutParams(MATCH, 0, 1f)) }
+        deskOwn = listOf(first, bottom)
+        fun both(a: View, b: View) = FrameLayout(this).apply { for (v in listOf(a, b)) addView(v, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        deskTop = both(first, anki.upper); val under = both(bottom, anki.under)
+        desk = column().apply { visibility = View.GONE; setPadding(dp(6), 0, dp(6), 0); addView(deskTop, LinearLayout.LayoutParams(MATCH, 0)); addView(under, LinearLayout.LayoutParams(MATCH, 0, 1f).apply { bottomMargin = dp(8) }) }
+        deskPage(pages.page)
         return desk
+    }
+
+    /** Anki has laptop mode to itself while it is the page in the last box. Otherwise the clock does. */
+    private fun deskPage(page: String) {
+        val cards = page == "anki"
+        deskOwn.forEach { it.visibility = if (cards) View.GONE else View.VISIBLE }
+        for (v in listOf(anki.upper, anki.under)) v.visibility = if (cards) View.VISIBLE else View.GONE
     }
 
     /** Called with where the crease is while the phone is half folded, or null when it is flat. */
@@ -348,7 +360,7 @@ open class MainActivity : Activity() {
     }
 
     private fun showDesk() {
-        val on = deskOpen
+        val on = deskOpen; anki.split = on
         desk.visibility = if (on && !drawerOpen) View.VISIBLE else View.GONE
         home.visibility = if (on || drawerOpen) View.GONE else View.VISIBLE
         stayOn()

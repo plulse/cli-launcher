@@ -22,6 +22,8 @@ import android.text.style.URLSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
 import org.json.JSONArray
 import java.io.File
 import java.util.concurrent.Executors
@@ -159,7 +161,7 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     private val main = Handler(Looper.getMainLooper())
     private val work = Executors.newSingleThreadExecutor()
     private class Shown(val card: Card, val question: Part, val answer: List<Part>, val shut: Boolean)
-    private companion object { const val SMALL = 17 }
+    private companion object { const val SMALL = 17; val GRADES = listOf("again", "hard", "good", "easy") }
     private class Part(val text: CharSequence, val sounds: List<String>)
     private val sounds = Sounds(a, { Anki.media(a, it) }) { a.tell("That sound could not be played.", WARN) }
     /** The user has just moved on to the next card here, so its sound may start by itself. Coming home must stay silent. */
@@ -172,7 +174,26 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     private var sending = false
     private var waiting = false
 
+    /** In laptop mode the card fills the half of the screen that stands up, and everything to tap is on the half that lies down. */
+    var split = false; set(v) { if (field != v) { field = v; last?.invoke() } }
+    private val words = a.column().apply { gravity = Gravity.CENTER }
+    private val stand = ScrollView(a).apply {
+        isFillViewport = true; isVerticalScrollBarEnabled = false; addView(words)
+        addOnLayoutChangeListener { _, _, t, _, b, _, was, _, end -> if (b - t != end - was) post { grow() } }
+    }
+    private val lie = a.column()
+    val upper: View = Panel(a, "card").apply { addView(stand, LayoutParams(MATCH, 0, 1f)) }
+    val under: View = ScrollView(a).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(lie) }
+    /** Draws what is shown now once more, for when the phone is folded or opened. */
+    private var last: (() -> Unit)? = null
+
     init { orientation = VERTICAL }
+
+    /** Where things to tap go. */
+    private val keysIn get() = if (split) lie else this
+    private fun fresh(f: () -> Unit) { last = { removeAllViews(); words.removeAllViews(); lie.removeAllViews(); words.setOnClickListener(null); words.isClickable = false; f() }; last?.invoke() }
+    /** A line of plain words, on the card in laptop mode. */
+    private fun tellIn(s: String) { if (split) words.addView(centred(a.text(s, DIM))) else addView(a.text(s, DIM)) }
 
     fun close() { turn++; work.shutdown(); sounds.close() }
     /** The page is no longer in view. */
@@ -186,13 +207,16 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     fun refresh(note: String? = null) {
         waiting = false
         if (!Anki.installed(a)) { say("AnkiDroid is not installed."); return }
-        if (!Anki.allowed(a)) { removeAllViews(); addView(a.row("tap to allow AnkiDroid") { a.ask(Anki.ALLOW, "AnkiDroid. You can turn it on in the app info for CLI Launcher") { refresh() } }); return }
+        if (!Anki.allowed(a)) { fresh { if (split) tellIn("AnkiDroid is not allowed yet."); keysIn.addView(a.row("tap to allow AnkiDroid") { a.ask(Anki.ALLOW, "AnkiDroid. You can turn it on in the app info for CLI Launcher") { refresh() } }) }; return }
         if (sending) return
         if (store.deck == 0L) { pick(); return }
         load(note)
     }
 
-    private fun say(s: String, tap: (() -> Unit)? = null) { shown = null; removeAllViews(); addView(if (tap == null) a.text(s, DIM) else a.row(s, "try again", tap = tap)) }
+    private fun say(s: String, tap: (() -> Unit)? = null) {
+        shown = null
+        fresh { if (tap == null) tellIn(s) else if (split) { tellIn(s); lie.addView(a.row("try again", tap = tap)) } else addView(a.row(s, "try again", tap = tap)) }
+    }
 
     private fun <T> later(f: () -> T, then: (T) -> Unit) {
         val mine = ++turn
@@ -207,15 +231,14 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
         if (!Anki.installed(a) || !Anki.allowed(a)) { refresh(); return }
         quiet()
         later({ Anki.decks(a) }) { l ->
-            shown = null; removeAllViews()
-            addView(a.text("choose a deck", DIM))
-            l.forEach { d -> addView(a.row(d.name.replace("::", " / "), "${d.new + d.learning + d.due}", d.id == store.deck) { store.deck = d.id; acted = true; load(null) }) }
+            shown = null
+            fresh { tellIn("choose a deck"); l.forEach { d -> keysIn.addView(a.row(d.name.replace("::", " / "), "${d.new + d.learning + d.due}", d.id == store.deck) { store.deck = d.id; acted = true; load(null) }) } }
         }
     }
 
     private fun load(note: String?) {
         val id = store.deck; val images = store.deckImages; val wide = room()
-        if (childCount == 0) addView(a.text("loading...", DIM))
+        if (last == null) fresh { tellIn("loading...") }
         later({
             val deck = Anki.decks(a).firstOrNull { it.id == id }
             val card = if (deck == null) null else Anki.card(a, id)
@@ -241,20 +264,36 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     private fun room() = (width - paddingLeft - paddingRight).takeIf { it > 0 } ?: (resources.displayMetrics.widthPixels - a.dp(56))
 
     /** The largest size, up to twice the normal one, at which the words take no more than about three large lines and none is cut in half. */
-    private fun fit(t: android.widget.TextView, wide: Int) {
+    private fun fit(t: TextView, wide: Int, most: Int = SMALL * 2) {
         val s = t.text; val spanned = s as? Spanned
         val pictures = spanned?.getSpans(0, s.length, android.text.style.ImageSpan::class.java)?.sumOf { it.drawable.bounds.height() } ?: 0
         // Japanese and Chinese may start a new line anywhere, so only other words have to fit whole.
         val words = Regex("\\S+").findAll(s).filter { w -> w.value.none { it.code >= 0x2E80 } }.map { it.range }.toList()
-        for (size in SMALL * 2 downTo SMALL) {
+        for (size in most downTo SMALL) {
             t.textSize = size.toFloat()
             if (size == SMALL) return
             val high = android.text.StaticLayout.Builder.obtain(s, 0, s.length, t.paint, wide).build().height - pictures
-            if (high <= SMALL * 2 * 3.6f * resources.displayMetrics.scaledDensity && words.all { android.text.Layout.getDesiredWidth(s, it.first, it.last + 1, t.paint) <= wide }) return
+            if (high <= most * 3.6f * resources.displayMetrics.scaledDensity && words.all { android.text.Layout.getDesiredWidth(s, it.first, it.last + 1, t.paint) <= wide }) return
         }
     }
 
-    private fun centred(t: android.widget.TextView) = t.apply { gravity = Gravity.CENTER_HORIZONTAL }
+    /** In laptop mode the words grow to fill the card. A card that is too long even at the normal size scrolls. */
+    private fun grow() {
+        val parts = (0 until words.childCount).mapNotNull { words.getChildAt(it) as? TextView }; val high = stand.height; val wide = room() - a.dp(8)
+        if (!split || shown == null || parts.isEmpty() || high <= 0) return
+        val sp = resources.displayMetrics.scaledDensity
+        fun tall(t: TextView) = android.text.StaticLayout.Builder.obtain(t.text, 0, t.text.length, t.paint, wide).build().height
+        // The word itself may be larger than what is said about it.
+        fit(parts[0], wide, if (parts.size == 1) 64 else 52); parts.drop(1).forEach { fit(it, wide) }
+        while (parts.sumOf { tall(it) + a.dp(20) } > high) {
+            val t = parts.maxBy { it.textSize }; val now = (t.textSize / sp + .5f).toInt()
+            if (now <= SMALL) break
+            t.textSize = now - 1f
+        }
+        stand.scrollTo(0, 0)
+    }
+
+    private fun centred(t: TextView) = t.apply { gravity = Gravity.CENTER_HORIZONTAL }
 
     private fun scaled(b: ByteArray, wide: Int): Drawable? {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -268,17 +307,48 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
         return BitmapDrawable(resources, m).apply { setBounds(0, 0, w, h) }
     }
 
-    private fun draw(deck: Deck, note: String?) {
-        removeAllViews()
+    private fun draw(deck: Deck, note: String?) = fresh { if (split) drawSplit(deck, note) else drawPanel(deck, note) }
+
+    private fun drawSplit(deck: Deck, note: String?) {
+        lie.addView(heading(deck))
+        note?.let { lie.addView(centred(a.text(it, WARN))) }
+        val s = shown
+        if (s == null) { waiting = true; tellIn("Nothing left to study in this deck for now."); return }
+        val parts = if (turned) s.answer else listOf(s.question)
+        parts.filter { it.text.isNotEmpty() }.forEachIndexed { i, p ->
+            if (i > 0) words.addView(a.line())
+            words.addView(centred(a.text(p.text)).apply { setPadding(a.dp(4), a.dp(10), a.dp(4), a.dp(10)) }, LayoutParams(MATCH, WRAP))
+        }
+        if (!turned) words.setOnClickListener { turn(deck) }
+        grow()
+        fun keys(l: List<Pair<CharSequence, () -> Unit>>, size: Float, high: Int, share: Float) = lie.addView(LinearLayout(a).apply {
+            l.forEachIndexed { i, (t, tap) -> addView(outlined(a.button(t, tap = tap)).apply { textSize = size; minHeight = a.dp(high) }, LayoutParams(0, MATCH, 1f).apply { if (i > 0) marginStart = a.dp(6) }) }
+        }, LayoutParams(MATCH, if (share > 0) 0 else WRAP, share).apply { topMargin = a.dp(8) })
+        val sounds = parts.flatMap { it.sounds }.distinct()
+        sounds.withIndex().chunked(4).forEach { l -> keys(l.map { (i, n) -> (if (sounds.size > 1) "play ${i + 1}" else "play") to { this.sounds.play(listOf(n)) } }, 15f, 48, 0f) }
+        if (s.shut) lie.addView(a.row("pictures and sounds need Shizuku", "allow", indent = 0) { a.allowShell { refresh() } })
+        if (!turned) keys(listOf("show answer" to { turn(deck) }), 20f, 64, 1f)
+        else keys(GRADES.mapIndexed { i, n -> graded(n, s.card.waits.getOrNull(i)) to { grade(s.card, i + 1) } }, 18f, 64, 1f)
+    }
+
+    /** How long a grade puts the card off for is smaller and dimmer than its name. */
+    private fun graded(name: String, wait: String?): CharSequence = if (wait == null) name else SpannableStringBuilder("$name\n$wait").apply {
+        setSpan(android.text.style.RelativeSizeSpan(.75f), name.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(ForegroundColorSpan(DIM), name.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    private fun outlined(b: TextView) = b.apply { background = android.graphics.drawable.LayerDrawable(arrayOf(pressable(), a.outline())); textSize = 13f }
+
+    private fun heading(deck: Deck) = a.column().apply {
         // On two lines, so that a long name can't push the counts off the side.
-        addView(a.column().apply {
-            minimumHeight = a.dp(44); setPadding(0, a.dp(4), 0, a.dp(4)); background = pressable(); contentDescription = "${deck.name}, change deck"; setOnClickListener { pick() }
-            addView(centred(a.text(deck.name.substringAfterLast("::")))); addView(centred(a.text("${deck.new} new, ${deck.learning} learning, ${deck.due} due", DIM, 13f)))
-        })
+        minimumHeight = a.dp(44); setPadding(0, a.dp(4), 0, a.dp(4)); background = pressable(); contentDescription = "${deck.name}, change deck"; setOnClickListener { pick() }
+        addView(centred(a.text(deck.name.substringAfterLast("::")))); addView(centred(a.text("${deck.new} new, ${deck.learning} learning, ${deck.due} due", DIM, 13f)))
+    }
+
+    private fun drawPanel(deck: Deck, note: String?) {
+        addView(heading(deck))
         note?.let { addView(centred(a.text(it, WARN))) }
         val s = shown
         if (s == null) { waiting = true; addView(centred(a.text("Nothing left to study in this deck for now.")).apply { setPadding(0, a.dp(8), 0, a.dp(8)) }); return }
-        fun outlined(b: android.widget.TextView) = b.apply { background = android.graphics.drawable.LayerDrawable(arrayOf(pressable(), a.outline())); textSize = 13f }
         fun part(p: Part) {
             if (p.text.isNotEmpty()) addView(centred(a.text(p.text)).apply { fit(this, room()); setPadding(0, a.dp(8), 0, a.dp(8)); setOnClickListener { turn(deck) } })
             p.sounds.withIndex().chunked(4).forEach { l -> addView(LinearLayout(a).apply { gravity = Gravity.CENTER; l.forEach { (i, n) ->
@@ -291,7 +361,7 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
         val keys = LinearLayout(a)
         fun key(t: String, tap: () -> Unit) = keys.addView(outlined(a.button(t, tap = tap)).apply { gravity = Gravity.CENTER; minHeight = a.dp(52) }, LayoutParams(0, WRAP, 1f).apply { if (keys.childCount > 0) marginStart = a.dp(6) })
         if (!turned) key("show answer") { turn(deck) }
-        else listOf("again", "hard", "good", "easy").forEachIndexed { i, n -> key(n + s.card.waits.getOrNull(i)?.let { "\n$it" }.orEmpty()) { grade(s.card, i + 1) } }
+        else GRADES.forEachIndexed { i, n -> key(n + s.card.waits.getOrNull(i)?.let { "\n$it" }.orEmpty()) { grade(s.card, i + 1) } }
         addView(keys, LayoutParams(MATCH, WRAP).apply { topMargin = a.dp(4); bottomMargin = a.dp(4) })
     }
 
@@ -308,7 +378,7 @@ class AnkiPage(private val a: MainActivity, private val store: Store) : LinearLa
     private fun grade(card: Card, n: Int) {
         if (sending) return
         sending = true; sounds.stop(); acted = true
-        for (i in 0 until childCount) getChildAt(i).alpha = .5f
+        for (v in listOf(this, words, lie)) for (i in 0 until v.childCount) v.getChildAt(i).alpha = .5f
         val id = store.deck; val ms = (SystemClock.elapsedRealtime() - since).coerceIn(0, 60_000)
         later({ Anki.grade(a, id, card, n, ms) }) { ok ->
             sending = false; shown = null
