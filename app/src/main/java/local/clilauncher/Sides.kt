@@ -240,7 +240,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         val all = book.tasks; val every = book.notes; val now = LocalDateTime.now()
         val tags = (all.filter { !it.done } + every).flatMap { Notebook.tags(it.text) }.toSortedSet(); if (only != null && only !in tags) only = null
         fun shows(i: Item) = only == null || only in Notebook.tags(i.text)
-        val tasks = all.filter { shows(it) }.sortedBy { it.done }; val notes = every.filter { shows(it) }
+        val tasks = all.filter { shows(it) }.sortedBy { it.ticked(now.toLocalDate()) }; val notes = every.filter { shows(it) }
         Sync.status(a)?.let { t -> list.addView(a.text(t, if (store.syncError.isEmpty()) DIM else WARN, 13f).apply { setPadding(0, 0, 0, a.dp(8)); background = pressable(); setOnClickListener { Sync.check(a) } }) }
         undo?.let { (s, f) -> list.addView(a.row(s, "undo") { f() }) }
         if (tags.isNotEmpty()) list.addView(HorizontalScrollView(a).apply {
@@ -251,9 +251,9 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         list.addView(a.text("tasks", DIM))
         if (tasks.isEmpty()) list.addView(a.text(only?.let { "None with $it." } ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
         tasks.forEach { t ->
-            val due = t.due?.takeIf { !t.done }
-            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + Plan("", due, t.repeat).words(now), ForegroundColorSpan(if (due.late(now)) WARN else DIM), 0)
-            list.addView(line(mark(t, if (t.done) "[x] " else "[ ] "), words, if (t.done) DIM else FG, {
+            val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate())
+            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + Plan("", due, t.repeat).words(now).let { if (ticked) "next " + it.removePrefix("due ") else it }, ForegroundColorSpan(if (due.late(now)) WARN else DIM), 0)
+            list.addView(line(mark(t, if (ticked) "[x] " else "[ ] "), words, if (ticked) DIM else FG, {
                 stop(); val next = book.tick(t.id)
                 undo = next?.let { "done, next " + it.words(now).removePrefix("due ") to { book.restore(listOf(t)); undo = null; refresh() } }
                 refresh()
@@ -272,7 +272,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         fill(kinds, keys)
         val i = (all + every).find { it.id == e } ?: return
         // It only moves among its own kind: past a pinned or a ticked one it would spring back.
-        val near = (if (i.note) notes else tasks).filter { it.pinned == i.pinned && it.done == i.done }; val at = near.indexOfFirst { it.id == e }
+        val near = (if (i.note) notes else tasks).filter { it.pinned == i.pinned && it.ticked(now.toLocalDate()) == i.ticked(now.toLocalDate()) }; val at = near.indexOfFirst { it.id == e }
         fun move(by: Int) { book.move(near, at, at + by); refresh() }
         fill(tools, listOfNotNull(if (i.note) null else a.button("due", dating) { dating = !dating; box.setText(if (dating) "" else i.text); box.setSelection(box.length()); refresh() },
             a.button(if (i.pinned) "unpin" else "pin") { book.pin(i.id); refresh() }, a.button("up") { move(-1) }, a.button("down") { move(1) }))

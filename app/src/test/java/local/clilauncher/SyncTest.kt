@@ -85,6 +85,13 @@ class SyncTest {
         listOf("0 day", "01 week", "1 month", "1 month 32", "2 weekday", "1 year", "1000 day", "week").forEach { org.junit.Assert.assertNull(it, Repeat.read(it)) }
     }
 
+    @Test fun sharedTicks() {
+        val all = org.json.JSONArray(File("../notes-format/ticks.json").readText()); fun sorted(o: org.json.JSONObject) = org.json.JSONObject().apply { o.keys().asSequence().sorted().forEach { put(it, o.get(it)) } }.toString()
+        for (i in 0 until all.length()) all.getJSONObject(i).let { c -> val name = c.getString("name"); val at = java.time.LocalDateTime.parse(c.getString("now"))
+            store.saveItems(listOf(Item("a", false, "a", false, 1, 1, false, sorted(c.getJSONObject("before"))))); Notebook(store).tick("a", at)
+            val t = Notebook(store).tasks.single(); assertEquals(name, sorted(c.getJSONObject("after")), t.extra); assertEquals(name, c.getBoolean("ticked"), t.ticked(at.toLocalDate())); assertEquals(name, false, t.done) }
+    }
+
     @Test fun unknownDetailsSurviveThePhone() {
         val due = Item("a", false, "order plate", false, 1, 5, extra = """{"due":"2027-01-05","tags":["work",2]}""")
         Cloud.file.writeText(Notebook.write(listOf(due))); assertEquals("written and read the same", listOf(due), cloud())

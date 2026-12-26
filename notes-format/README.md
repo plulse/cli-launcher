@@ -42,6 +42,7 @@ The launcher reads and writes these from 1.13.0.
 | `due` | tasks | `"2027-01-05"` for a day, or `"2027-01-05T14:00"` with a time. It is local time, with no time zone, so 2pm stays 2pm. |
 | `repeat` | tasks | `"1 day"`, `"2 week"`, `"1 month 31"` or `"weekday"`: how often it comes round. From 1.14.0, see below. |
 | `slot` | tasks | Written like `due`: when a repeating task was meant to be, if just this one was moved. From 1.14.0, see below. |
+| `last` | tasks | A list: the day a repeating task was last ticked, its `due` before that, and its `slot` if it had one. From 1.14.1, see below. |
 | `pinned` | both | `true`. Taken away when it is unpinned. |
 | `place` | both | A whole number that takes over from `made` in the order below. Taken as `made` when missing. |
 
@@ -49,13 +50,15 @@ A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:
 
 **Repeating.** `repeat` is a number from 1 to 999 without leading zeros, then `day`, `week` or `month`. A month is followed by the day of the month, 1 to 31, and months that are too short use their last day. A year is 12 months. `"weekday"` is Monday to Friday. It counts as missing on a note, or without a `due` that can be read.
 
-- **Ticking** a repeating task leaves `done` as `false`, sets `due` to the next time and takes `slot` away. It stays the same item, so ticking it on two devices can't make two.
+- **Ticking** a repeating task leaves `done` as `false`, sets `due` to the next time, takes `slot` away, and writes `last`. It stays the same item, so ticking it on two devices can't make two.
+- **Ticked for today.** While the day in `last` is today and `due` is after today, show it as ticked, though `done` is `false`. Ticking it again then puts `due` and `slot` back from `last` and takes `last` away. If it was behind and has only caught up to today, it is open and can be ticked again. Don't clear these away with the ticked tasks. "Today" is by the clock of the device.
+- Any other change to `due`, `repeat` or `slot` takes `last` away.
 - **The next time** is counted in steps from `slot`, or from `due` without one, and has the same time of day, or none. It is the first that is later than both `slot` and `due` and is not overdue. A day counts from its midnight, and is overdue once it is over. A time is overdue once it has passed.
 - **Moving just this one** changes `due` and puts the old `due` in `slot`, unless there is a `slot` already, which stays. If `due` is moved back to `slot`, `slot` is taken away.
 - **Changing how it repeats** sets `due` and `repeat` and takes `slot` away. Taking away `due` takes all three.
 - A ticked one, with `done` as `true`, was ticked by an app that doesn't know about repeating. Show it as ticked. Unticking it only sets `done`.
 
-`repeats.json` has examples.
+`repeats.json` has examples of the next time, and `ticks.json` of ticking: the details before, and after.
 
 **Order.** Pinned items first, then by `place`, then by `id`. Ticked tasks may be shown after the others.
 

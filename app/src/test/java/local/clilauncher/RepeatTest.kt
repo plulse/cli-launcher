@@ -28,6 +28,7 @@ class RepeatTest : Screen() {
     @Test fun tickingMovesItOn() {
         val today = LocalDate.now(); assertTrue(type("task sweep #shop every day").endsWith("task added: sweep #shop, due today, every day")); type("tasks"); shot("repeat")
         tap("[ ] sweep #shop\n    due today, every day"); assertEquals(today.plusDays(1).toString(), book.tasks.single().due.toString()); assertTrue("not ticked", !book.tasks.single().done); assertTrue("${texts()}", "done, next tomorrow" in texts()); shot("repeat-done")
+        val ticked = "[x] sweep #shop\n    next tomorrow, every day"; tap(ticked); assertEquals("a second tap unticks it", today.toString(), book.tasks.single().due.toString()); tap("[ ] sweep #shop\n    due today, every day"); assertTrue(ticked in texts()); assertTrue("it is not cleared away", "clear ticked" !in texts())
         tap("undo"); val t = book.tasks.single(); assertEquals(today.toString(), t.due.toString())
         target("[ ] sweep #shop\n    due today, every day").performLongClick(); settle(); tap("due"); val box = a.findViewById<EditText>(R.id.jot); assertEquals("move just this one, or none", box.hint); box.setText("tomorrow 9am"); tap("save")
         assertEquals(today.toString(), book.tasks.single().slot.toString()); assertEquals("1 day", book.tasks.single().repeat.toString()); book.due(t.id, Due(today.atStartOfDay(), false)); assertNull("moved back", book.tasks.single().slot)

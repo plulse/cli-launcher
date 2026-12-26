@@ -18,6 +18,11 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
     val repeat: Repeat? get() = if (note || due == null) null else (more.opt("repeat") as? String)?.let { Repeat.read(it) }
     /** When a repeating one was meant to be, if just this one was moved. */
     val slot: Due? get() = (more.opt("slot") as? String)?.let { Due.read(it) }
+    /** For a repeating one: the day it was last ticked, when it was due then, and its slot if it had one. */
+    val last: List<Due>? get() = (more.opt("last") as? JSONArray)?.let { a -> (0 until a.length()).map { (a.opt(it) as? String)?.let(Due::read) ?: return null } }?.takeIf { it.size in 2..3 && !it[0].timed }
+    /** A repeating one that was ticked today stays ticked until tomorrow, unless it has caught up only as far as today. */
+    fun resting(today: LocalDate) = repeat != null && last?.get(0)?.at?.toLocalDate() == today && due!!.at.toLocalDate() > today
+    fun ticked(today: LocalDate) = done || resting(today)
     val pinned get() = more.opt("pinned") == true
     /** Where it is shown. Without one it goes by when it was made. */
     val place get() = when (val p = more.opt("place")) { is Int -> p.toLong(); is Long -> p; else -> made }
@@ -76,7 +81,7 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     val tasks get() = live(items, false)
 
     fun add(note: Boolean, text: String, due: Due? = null, repeat: Repeat? = null) { val l = items; save(l + fresh(l, note, Task(false, text)).timed(due, repeat, null)) }
-    private fun Item.timed(due: Due?, repeat: Repeat?, slot: Due?) = with("due", due?.toString()).with("repeat", repeat?.toString()).with("slot", slot?.toString())
+    private fun Item.timed(due: Due?, repeat: Repeat?, slot: Due?) = with("due", due?.toString()).with("repeat", repeat?.toString()).with("slot", slot?.toString()).with("last", null)
     fun plan(id: String, due: Due?, repeat: Repeat?) = change(setOf(id)) { it.timed(due, repeat, null) }
     /** Moves when it is due. If it repeats, only this one moves. */
     fun due(id: String, d: Due) = change(setOf(id)) { i -> val r = i.repeat; val meant = i.slot ?: i.due; if (r == null) i.with("due", d.toString()) else i.timed(d, r, meant.takeIf { it != d }) }
@@ -92,10 +97,13 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
         change(new.keys) { it.with("place", new.getValue(it.id)) }
     }
     fun edit(id: String, text: String) = change(setOf(id)) { it.copy(text = text, gone = false) }
-    /** One that repeats isn't ticked but moves on to its next time, which is given back. It stays one item, so two devices can't make two of the next. */
-    fun tick(id: String): Due? {
+    /** One that repeats isn't ticked but moves on to its next time, which is given back. It stays one item, so two devices can't make two of the next. Ticking it again the same day puts it back. */
+    fun tick(id: String, at: LocalDateTime = LocalDateTime.now()): Due? {
         var next: Due? = null
-        change(setOf(id)) { i -> val r = i.repeat; if (i.done || r == null) i.copy(done = !i.done) else { next = r.next(i.due!!, i.slot, LocalDateTime.now()); i.timed(next, r, null) } }
+        change(setOf(id)) { i -> val r = i.repeat; val was = i.last
+            if (i.done || r == null) i.copy(done = !i.done)
+            else if (i.resting(at.toLocalDate())) i.timed(was!![1], r, was.getOrNull(2))
+            else { next = r.next(i.due!!, i.slot, at); i.timed(next, r, null).with("last", JSONArray(listOfNotNull(at.toLocalDate(), i.due, i.slot).map { it.toString() })) } }
         return next
     }
     /** The words and details go too: only the fact that it was deleted is kept. */

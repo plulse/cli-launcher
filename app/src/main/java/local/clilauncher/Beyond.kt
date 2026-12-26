@@ -142,7 +142,7 @@ class Face(private val c: Context) {
 
     /** Anyone can pick up a locked phone, so then it only says how many tasks there are. */
     fun lines(locked: Boolean): List<String> {
-        val l = Notebook(Store(c)).tasks.filter { !it.done }
+        val l = Notebook(Store(c)).tasks.filter { !it.ticked(java.time.LocalDate.now()) }
         return if (l.isEmpty()) listOf("nothing to do") else if (locked) listOf("${l.size} to do") else l.take(5).map { "[ ] " + it.text } + if (l.size > 5) listOf("and ${l.size - 5} more") else emptyList()
     }
 
