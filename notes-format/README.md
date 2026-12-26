@@ -19,7 +19,7 @@ Notes and tasks are shared between apps through one JSON file, usually in a clou
 
 ## Joining two copies
 
-For each `id` the whole item with the later `changed` wins. Details from two copies are never mixed. A tie goes to the higher of `deleted`, `done`, `text`, then the other details written as JSON with their names in order.
+For each `id` the whole item with the later `changed` wins. Details from two copies are never mixed. A tie goes to the higher of `deleted`, `done`, `text`, then the other details written as JSON with their names in order. Text is compared by UTF-16 unit, as Kotlin and JavaScript do with `<`. Rust and Python do not, which matters for emoji. The JSON has no spaces and writes `/` as `\/`, and an item with no other details counts as empty text, not `{}`.
 
 ## Saving
 
