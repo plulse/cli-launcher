@@ -40,7 +40,7 @@ In each case `ask` is what was typed and `answer` is the exact text. `null` mean
 
 ## Where the numbers come from
 
-Checked on 26 December 2026 through search results that quote these pages, not in the standards themselves, which cost money. The owner has checked the steel and metric tables. The inch threads were added after that, and still need a check before a release.
+Checked on 26 December 2026 through search results that quote these pages, not in the standards themselves, which cost money. The owner checked all the tables before 1.17.0 was released.
 
 - Australian Steel Institute. (n.d.). *High strength structural bolt assemblies to AS/NZS 1252* (Technical Note TN001, Version 5). It says that M20 is back to 32 mm. Bolts made to the 1996 edition have 34 mm.
 - Austube Mills. (2013). *Design capacity tables for structural steel hollow sections*. The formula gives its 6.60 kg/m for 100x50x3.0 and 10.3 for 100x50x5.0.
