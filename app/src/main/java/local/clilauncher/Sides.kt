@@ -17,6 +17,8 @@ import android.graphics.drawable.LayerDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.style.ForegroundColorSpan
 import android.util.SizeF
 import android.view.Gravity
 import android.view.KeyEvent
@@ -28,12 +30,14 @@ import android.view.WindowInsets
 import android.view.inputmethod.EditorInfo
 import android.widget.AbsListView
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import kotlin.math.abs
+import java.time.LocalDateTime
 
 /** A panel that slides in over the home screen. If it is see-through it draws the picture itself, so the home screen's text never shows behind its own. */
 @SuppressLint("ViewConstructor")
@@ -173,38 +177,57 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
     /** The id of the note or task being changed. */
     private var editing: String? = null
     private var undo: Pair<String, () -> Unit>? = null
+    /** The box is asking when the task being changed is due. */
+    private var dating = false
+    private var only: String? = null
+    private val tools = LinearLayout(a)
 
     init {
         addView(ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(list) }, LayoutParams(MATCH, 0, 1f))
         addView(a.line())
         addView(LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; addView(a.text("> ")); addView(box, LayoutParams(0, WRAP, 1f)) })
-        addView(kinds)
+        addView(tools); addView(kinds)
     }
 
     override fun opened() = Sync.look(a)
-    override fun closed() { undo = null; editing = null; box.setText("") }
+    override fun closed() { undo = null; only = null; stop() }
+
+    /** Long notes keep their lines, so there enter starts a new one. */
+    private fun lines(on: Boolean) {
+        val type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or if (on) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0
+        if (box.inputType != type) { box.inputType = type; box.setHorizontallyScrolling(false); box.maxLines = if (on) 8 else 4 }
+    }
+    private fun stop() { editing = null; dating = false; box.setText(""); lines(false) }
+
+    private fun setDue(id: String) {
+        val s = box.text.toString().trim(); val now = LocalDateTime.now()
+        val d = if (s.isEmpty() || s.lowercase() == "none") null else Due.typed(s, now) ?: run { box.setText(""); box.hint = "try fri 2pm, 12 jan or none"; return }
+        book.due(id, d); stop(); refresh(); if (d?.timed == true && store.dueAlerts) a.askToNotify()
+    }
 
     private fun add() {
-        val s = box.text.toString().replace(Regex("\\s+"), " ").trim()
         val e = editing
-        editing = null; undo = null; box.setText("")
+        if (e != null && dating) { setDue(e); return }
+        val raw = box.text.toString(); val note = if (e == null) asNote else book.notes.any { it.id == e }
+        val s = if (note && e != null) raw.lines().joinToString("\n") { it.trimEnd() }.trim() else raw.replace(Regex("\\s+"), " ").trim()
+        undo = null; stop()
         if (s.isNotEmpty()) {
-            if (e == null) book.add(asNote, s) else book.edit(e, s)
+            if (e != null) book.edit(e, s) else if (asNote) book.add(true, s) else Due.split(s, LocalDateTime.now()).let { (t, d) -> book.add(false, t, d); if (d?.timed == true && store.dueAlerts) a.askToNotify() }
         }
         refresh()
     }
 
-    private fun edit(i: Item) { editing = i.id; undo = null; box.setText(i.text); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
+    private fun edit(i: Item) { editing = i.id; dating = false; undo = null; lines(i.note); box.setText(i.text); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
 
     private fun remove(what: String, l: List<Item>) {
-        book.delete(l.map { it.id }); if (l.any { it.id == editing }) { editing = null; box.setText("") }
+        book.delete(l.map { it.id }); if (l.any { it.id == editing }) stop()
         undo = what to { book.restore(l); undo = null; refresh() }
         refresh()
     }
 
     /** Wraps instead of cutting off, since a note is worth reading in full. */
-    private fun line(mark: String, s: String, colour: Int, tap: () -> Unit, change: (() -> Unit)?, delete: () -> Unit) = LinearLayout(a).apply {
-        addView(a.text("$mark$s", colour).apply {
+    private fun line(mark: String, s: CharSequence, colour: Int, tap: () -> Unit, change: (() -> Unit)?, delete: () -> Unit) = LinearLayout(a).apply {
+        addView(a.text(SpannableStringBuilder(mark).append(s), colour).apply {
             gravity = Gravity.CENTER_VERTICAL; minHeight = a.dp(44); setPadding(a.dp(8), a.dp(8), a.dp(8), a.dp(8)); background = pressable()
             setOnClickListener { tap() }; if (change != null) setOnLongClickListener { change(); true }
         }, LayoutParams(0, WRAP, 1f))
@@ -212,25 +235,43 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
     }
 
     override fun refresh() {
-        list.removeAllViews(); kinds.removeAllViews()
-        val tasks = book.tasks; val notes = book.notes
+        list.removeAllViews(); kinds.removeAllViews(); tools.removeAllViews()
+        val all = book.tasks; val every = book.notes; val now = LocalDateTime.now()
+        val tags = (all.filter { !it.done } + every).flatMap { Notebook.tags(it.text) }.toSortedSet(); if (only != null && only !in tags) only = null
+        fun shows(i: Item) = only == null || only in Notebook.tags(i.text)
+        val tasks = all.filter { shows(it) }.sortedBy { it.done }; val notes = every.filter { shows(it) }
         Sync.status(a)?.let { t -> list.addView(a.text(t, if (store.syncError.isEmpty()) DIM else WARN, 13f).apply { setPadding(0, 0, 0, a.dp(8)); background = pressable(); setOnClickListener { Sync.check(a) } }) }
         undo?.let { (s, f) -> list.addView(a.row(s, "undo") { f() }) }
+        if (tags.isNotEmpty()) list.addView(HorizontalScrollView(a).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(LinearLayout(a).apply { tags.forEach { t -> addView(a.button(t, t == only) { only = if (only == t) null else t; refresh() }) } })
+        })
+        fun mark(i: Item, s: String) = if (i.pinned) "^ $s" else s
         list.addView(a.text("tasks", DIM))
-        if (tasks.isEmpty()) list.addView(a.text("Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
-        tasks.sortedBy { it.done }.forEach { t ->
-            list.addView(line(if (t.done) "[x] " else "[ ] ", t.text, if (t.done) DIM else FG, { editing = null; undo = null; book.tick(t.id); refresh() }, { edit(t) }) { remove("deleted task", listOf(t)) })
+        if (tasks.isEmpty()) list.addView(a.text(only?.let { "None with $it." } ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
+        tasks.forEach { t ->
+            val due = t.due?.takeIf { !t.done }
+            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + due.words(now), ForegroundColorSpan(if (due.late(now)) WARN else DIM), 0)
+            list.addView(line(mark(t, if (t.done) "[x] " else "[ ] "), words, if (t.done) DIM else FG, { undo = null; stop(); book.tick(t.id); refresh() }, { edit(t) }) { remove("deleted task", listOf(t)) })
         }
         if (tasks.any { it.done }) list.addView(a.row("clear ticked") { remove("cleared ticked tasks", tasks.filter { it.done }) })
         list.addView(a.line()); list.addView(a.text("notes", DIM).apply { setPadding(0, a.dp(6), 0, 0) })
-        if (notes.isEmpty()) list.addView(a.text("No notes yet.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
-        notes.forEachIndexed { i, n -> list.addView(line("${i + 1}. ", n.text, FG, { edit(n) }, null) { remove("deleted note", listOf(n)) }) }
+        if (notes.isEmpty()) list.addView(a.text(only?.let { "None with $it." } ?: "No notes yet.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
+        notes.forEach { n -> list.addView(line(mark(n, "${every.indexOf(n) + 1}. "), n.text, FG, { edit(n) }, null) { remove("deleted note", listOf(n)) }) }
 
         val e = editing
-        box.hint = if (e != null) "change it" else if (asNote) "new note" else "new task"
-        val keys = if (e != null) listOf(a.button("save") { add() }, a.button("cancel") { editing = null; box.setText(""); refresh() })
+        box.hint = if (dating) "fri 2pm, 12 jan, or none" else if (e != null) "change it" else if (asNote) "new note" else "new task"
+        val keys = if (e != null) listOf(a.button("save") { add() }, a.button("cancel") { stop(); refresh() })
             else listOf(a.button("task", !asNote) { asNote = false; refresh() }, a.button("note", asNote) { asNote = true; refresh() }, a.button("add") { add() })
-        keys.forEach { kinds.addView(it.apply { if (!isSelected) background = LayerDrawable(arrayOf(pressable(), a.outline())) }, LayoutParams(0, a.dp(44), 1f).apply { if (kinds.childCount > 0) marginStart = a.dp(6) }) }
+        fun fill(to: LinearLayout, l: List<TextView>) = l.forEach { to.addView(it.apply { if (!isSelected) background = LayerDrawable(arrayOf(pressable(), a.outline())) }, LayoutParams(0, a.dp(44), 1f).apply { if (to.childCount > 0) marginStart = a.dp(6) }) }
+        fill(kinds, keys)
+        val i = (all + every).find { it.id == e } ?: return
+        // It only moves among its own kind: past a pinned or a ticked one it would spring back.
+        val near = (if (i.note) notes else tasks).filter { it.pinned == i.pinned && it.done == i.done }; val at = near.indexOfFirst { it.id == e }
+        fun move(by: Int) { near.getOrNull(at + by)?.let { if (at >= 0) book.swap(i, it) }; refresh() }
+        fill(tools, listOfNotNull(if (i.note) null else a.button("due", dating) { dating = !dating; box.setText(if (dating) "" else i.text); box.setSelection(box.length()); refresh() },
+            a.button(if (i.pinned) "unpin" else "pin") { book.pin(i.id); refresh() }, a.button("up") { move(-1) }, a.button("down") { move(1) }))
+        tools.setPadding(0, 0, 0, a.dp(6))
     }
 }
 

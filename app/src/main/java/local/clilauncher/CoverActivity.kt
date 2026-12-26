@@ -183,7 +183,9 @@ class CoverActivity : Activity() {
         if (checkSelfPermission(Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) { say("Type today on the main screen first, to allow the calendar."); return }
         val l = Agenda.read(this, LocalDate.now().plusDays(if (tomorrow) 1 else 0))
         if (l == null) { say("The calendar could not be read."); return }
-        instead(word) { o -> if (l.isEmpty()) o.addView(text("nothing on")); l.forEach { e -> o.addView(row(e.time + " " + e.title, indent = 0) { open("calendar", Intent(Intent.ACTION_VIEW, e.uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) } }
+        val due = Agenda.due(this, tomorrow)
+        instead(word) { o -> if (l.isEmpty() && due.isEmpty()) o.addView(text("nothing on")); l.forEach { e -> o.addView(row(e.time + " " + e.title, indent = 0) { open("calendar", Intent(Intent.ACTION_VIEW, e.uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) }
+            due.forEach { t -> o.addView(row("[ ] " + t.text, indent = 0) { Notebook(store).tick(t.id); agenda(tomorrow) }) } }
     }
 
     private fun tasks(): Unit = instead("tasks") { o ->

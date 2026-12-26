@@ -164,7 +164,7 @@ open class MainActivity : Activity() {
         apps.watch(changes)
         showBackground()
         if (floating) { reload(first = true); return }
-        Timer.schedule(this); Reminders.schedule(this)
+        Timer.schedule(this); Reminders.schedule(this); Dues.schedule(this)
         say { it.addView(text("Loading apps...", DIM)) }
         reload(first = true)
     }
@@ -620,6 +620,7 @@ open class MainActivity : Activity() {
     private fun saving(): Unit = sheet("saving", "options", { options() }) {
         it.addView(row("notes file", store.syncName.ifEmpty { "off" }) { notesFile() })
         it.addView(row("settings backup", "save or restore") { backupPanel() })
+        it.addView(row("tasks due", if (store.dueAlerts) "notify on this phone" else "no notification") { store.dueAlerts = !store.dueAlerts; Dues.schedule(this); if (store.dueAlerts) askToNotify(); saving() })
     }
 
     private fun choosePages(): Unit = sheet("panel", "home screen", { homeOptions() }) { o ->
@@ -965,7 +966,7 @@ open class MainActivity : Activity() {
             Cmd.Widgets -> openSide(widgetSide)
             is Cmd.Key -> (if (c.front) frontSlots else middleSlots).let { if (c.command.isEmpty()) chooseWhich(it) else set(it, c.number - 1, c.command) }
             is Cmd.Tile -> if (c.command.isEmpty()) chooseWhich(tileSlots) else set(tileSlots, c.number - 1, c.command)
-            is Cmd.NewTask -> { Notebook(store).add(false, c.text); tell("task added: ${c.text}") }
+            is Cmd.NewTask -> { val now = LocalDateTime.now(); val (t, due) = Due.split(c.text, now); Notebook(store).add(false, t, due); tell("task added: $t" + (due?.let { ", " + it.words(now) } ?: "")); if (due?.timed == true && store.dueAlerts) askToNotify() }
             is Cmd.Transparency -> { if (c.sides) store.sideTransparency = c.percent else store.transparency = c.percent; showBackground(); tell("${if (c.sides) "sidebars" else "boxes"} ${c.percent}% see-through" + if (store.background == Background.BLACK) ", once you have a picture background" else "") }
             is Cmd.Say -> tell(c.text)
             is Cmd.Agenda -> agenda(c.tomorrow)
@@ -1054,10 +1055,12 @@ open class MainActivity : Activity() {
         if (!allowed(Manifest.permission.READ_CALENDAR, word)) return
         val found = Agenda.read(this, LocalDate.now().plusDays(if (tomorrow) 1 else 0))
         if (found == null) { tell("The calendar could not be read.", WARN); return }
-        if (found.isEmpty()) { tell("Nothing on $word."); return }
+        val due = Agenda.due(this, tomorrow); val now = LocalDateTime.now()
+        if (found.isEmpty() && due.isEmpty()) { tell("Nothing on $word."); return }
         say { o ->
             o.addView(text(word, DIM))
             found.forEach { e -> o.addView(row(e.time + " " + e.title) { start(Intent(Intent.ACTION_VIEW, e.uri)) }) }
+            due.forEach { t -> val d = t.due!!; o.addView(row("[ ] " + t.text, if (d.late(now)) "overdue" else if (d.timed) d.at.format(DateTimeFormatter.ofPattern("HH:mm")) else "due") { openSide(notesSide) }.apply { if (d.late(now)) ((this as LinearLayout).getChildAt(1) as TextView).setTextColor(WARN) }) }
         }
     }
 
@@ -1092,7 +1095,7 @@ open class MainActivity : Activity() {
         l.forEach { r -> o.addView(row(stamp(LocalDateTime.ofInstant(Instant.ofEpochMilli(r.at), ZoneId.systemDefault())) + " " + r.what, "delete") { Reminders.remove(this, r.id); reminders() }) }
     }
 
-    private fun askToNotify() { if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !asking) { answers = place(); asking = true; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) } }
+    fun askToNotify() { if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && !asking) { answers = place(); asking = true; requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1) } }
 
     private fun findFile(q: String) {
         if (!Environment.isExternalStorageManager(Environment.getExternalStorageDirectory())) {
@@ -1206,6 +1209,7 @@ open class MainActivity : Activity() {
             event fri 2pm <what>
             note <text>, notes, note del 1
             task <text>, tasks
+            task <text> fri 2pm  with when it is due
             widgets
             call <name or number>
             text <name> <message>

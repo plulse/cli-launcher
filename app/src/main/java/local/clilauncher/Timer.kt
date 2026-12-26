@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import java.time.ZoneId
 
 object Timer {
     private fun alarm(c: Context) = PendingIntent.getBroadcast(c, 1, Intent(c, TimerReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -61,6 +62,36 @@ object Reminders {
 
     private fun intent(c: Context, id: Int) = PendingIntent.getBroadcast(c, id, Intent(c, ReminderReceiver::class.java).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }
+
+/** Notifies when a task with a time comes due. One alarm is set, for whichever is next. */
+object Dues {
+    private const val ID = 2
+    private fun alarm(c: Context) = PendingIntent.getBroadcast(c, 2, Intent(c, DueReceiver::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    private fun open(c: Context) = Notebook.live(Notebook.parse(Store(c).items), false).filter { !it.done }.mapNotNull { t -> t.due?.takeIf { it.timed }?.let { t to it.at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() } }
+
+    /** Called when tasks change and when the launcher starts. One missed while the phone was off comes up straight away. */
+    fun schedule(c: Context) {
+        val s = Store(c); val nm = c.getSystemService(NotificationManager::class.java); val am = c.getSystemService(AlarmManager::class.java)
+        if (s.dueSeen == 0L) s.dueSeen = System.currentTimeMillis()
+        val l = if (s.dueAlerts) open(c) else emptyList()
+        // Ticked, deleted or moved to later, here or on the computer.
+        nm.activeNotifications.filter { n -> n.id == ID && l.none { it.first.id == n.tag && it.second <= System.currentTimeMillis() } }.forEach { nm.cancel(it.tag, ID) }
+        val next = l.map { it.second }.filter { it > s.dueSeen }.minOrNull()
+        if (next == null) am.cancel(alarm(c)) else am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next, alarm(c))
+    }
+
+    fun ring(c: Context) {
+        val s = Store(c); val now = System.currentTimeMillis(); val nm = c.getSystemService(NotificationManager::class.java)
+        if (s.dueAlerts) open(c).filter { it.second in s.dueSeen + 1..now }.forEach { (t, _) ->
+            nm.createNotificationChannel(NotificationChannel("reminder", "Reminders", NotificationManager.IMPORTANCE_HIGH))
+            nm.notify(t.id, ID, Notification.Builder(c, "reminder").setSmallIcon(R.drawable.ic_fg).setContentTitle(t.text).setContentText("due now").setCategory(Notification.CATEGORY_REMINDER)
+                .setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(true).build())
+        }
+        s.dueSeen = now; schedule(c)
+    }
+}
+
+class DueReceiver : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = Dues.ring(c) }
 
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {

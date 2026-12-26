@@ -10,7 +10,7 @@ Notes and tasks are shared between apps through one JSON file, usually in a clou
 
 - `app` has to be the first key: that is how an app knows the file is ours. Any other file is refused and never overwritten.
 - `kind` is `note` or `task`. `made` and `changed` are milliseconds since 1970, UTC.
-- Items show in order of `made`, then `id`. A new one gets a `made` later than every other.
+- Items are kept in order of `made`, then `id`. A new one gets a `made` later than every other.
 
 ## Changing something
 
@@ -33,4 +33,22 @@ An app keeps every detail of an item it does not know, and writes it back unchan
 - Write them down here first. The launcher learns to read them before another app starts to write them.
 - Do not add new kinds or change what a detail means without raising `version`. An app refuses a version it does not know.
 
-No further details are in use yet.
+## Details in use
+
+The launcher reads and writes these from 1.13.0.
+
+| Name | On | Holds |
+|---|---|---|
+| `due` | tasks | `"2027-01-05"` for a day, or `"2027-01-05T14:00"` with a time. It is local time, with no time zone, so 2pm stays 2pm. |
+| `pinned` | both | `true`. Taken away when it is unpinned. |
+| `place` | both | A whole number that takes over from `made` in the order below. Taken as `made` when missing. |
+
+A detail that can't be read counts as missing, but stays in the file. Leave out a detail rather than writing `null` or an empty text.
+
+**Order.** Pinned items first, then by `place`, then by `id`. Ticked tasks may be shown after the others. To swap two neighbours, give each the `place` of the other. To drop an item between two others, give it a number between theirs. `shown.json` has examples.
+
+**Lines.** `text` may hold line breaks (`\n`) in notes. An app that edits a note keeps them. A task is one line.
+
+**Tags** are part of `text`: `#`, at the start or after a space, then letters, digits, `_` or `-`, with at least one letter, so `#6` is not a tag. Capitals make no difference.
+
+**Notifications.** A task with a time can notify when it comes. Whether it does is a setting on each device and is never in the file.

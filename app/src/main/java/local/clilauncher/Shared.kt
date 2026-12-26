@@ -38,6 +38,12 @@ object Agenda {
         return i
     }
 
+    /** Tasks for a day. Today also has the ones that should have been done already. */
+    fun due(c: Context, tomorrow: Boolean): List<Item> {
+        val day = LocalDate.now().plusDays(if (tomorrow) 1 else 0)
+        return Notebook(Store(c)).tasks.filter { t -> !t.done && t.due?.at?.toLocalDate()?.let { if (tomorrow) it == day else !it.isAfter(day) } == true }.sortedBy { it.due!!.at }
+    }
+
     class Event(val time: String, val title: String, val uri: Uri)
 
     /** A day's appointments in order, or null if the calendar can't be read. */

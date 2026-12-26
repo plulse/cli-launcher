@@ -67,7 +67,7 @@ class Store(c: Context) {
     val items get() = p.getString("items", "")!!
     fun saveItems(l: List<Item>) = p.edit().putString("items", Notebook.write(l))
         .putString("notes", JSONArray(Notebook.live(l, true).map { it.text }).toString())
-        .putString("tasks", JSONArray(Notebook.live(l, false).map { (if (it.done) "x" else "-") + it.text }).toString()).apply()
+        .putString("tasks", JSONArray(Notebook.live(l, false).map { (if (it.done) "x" else "-") + it.text }).toString()).apply().also { Dues.schedule(context) }
     /** The file notes are saved to, or empty. */
     var syncFile get() = p.getString("syncFile", "")!!; set(v) = p.edit().putString("syncFile", v).apply()
     var syncName get() = p.getString("syncName", "")!!; set(v) = p.edit().putString("syncName", v).apply()
@@ -85,6 +85,9 @@ class Store(c: Context) {
     /** One word to the commands it runs, one on each line. */
     var routines get() = map("routines"); set(v) = save("routines", v)
     /** Show connected Bluetooth devices in the battery box, in place of the phone. */
+    /** Whether tasks with a time notify when it comes. Up to [dueSeen] they already have. */
+    var dueAlerts get() = p.getBoolean("dueAlerts", true); set(v) = p.edit().putBoolean("dueAlerts", v).apply()
+    var dueSeen get() = p.getLong("dueSeen", 0); set(v) = p.edit().putLong("dueSeen", v).apply()
     var gear get() = p.getBoolean("gear", true); set(v) = p.edit().putBoolean("gear", v).apply()
     /** Whether a card's sounds start by themselves while studying. The play buttons are always there. */
     var deckSounds get() = p.getBoolean("deckSounds", true); set(v) = p.edit().putBoolean("deckSounds", v).apply()

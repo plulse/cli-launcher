@@ -14,7 +14,7 @@ object Backup {
     private val lists = listOf("favourites", "hidden", "closedFolders", "frontButtons", "buttons", "tiles", "pages")
     private val maps = listOf("aliases", "folders", "routines")
     private val numbers = mapOf("icons" to 0..2, "background" to 0..2, "brightness" to 10..100, "transparency" to 0..100, "sideTransparency" to 0..100)
-    private val switches = listOf("byFolder", "gear", "deckSounds", "deckImages")
+    private val switches = listOf("byFolder", "gear", "deckSounds", "deckImages", "dueAlerts")
 
     /** A file that has been read and found sound. Nothing is changed until it is [put] in place. */
     class Read(val saved: Long, val from: String, val settings: JSONObject, val widgets: List<JSONObject>)

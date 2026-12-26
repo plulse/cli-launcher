@@ -63,6 +63,11 @@ class SyncTest {
         }
     }
 
+    @Test fun sharedOrder() {
+        val all = org.json.JSONArray(File("../notes-format/shown.json").readText())
+        for (i in 0 until all.length()) all.getJSONObject(i).let { c -> val want = c.getJSONArray("shown"); assertEquals(c.getString("name"), (0 until want.length()).map { want.getString(it) }, Notebook.live(Notebook.parse("{\"app\":\"cli-notes\",\"version\":1,\"items\":${c.getJSONArray("items")}}"), false).map { it.id }) }
+    }
+
     @Test fun unknownDetailsSurviveThePhone() {
         val due = Item("a", false, "order plate", false, 1, 5, extra = """{"due":"2027-01-05","tags":["work",2]}""")
         Cloud.file.writeText(Notebook.write(listOf(due))); assertEquals("written and read the same", listOf(due), cloud())

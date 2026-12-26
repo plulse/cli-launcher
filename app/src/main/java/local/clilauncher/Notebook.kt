@@ -2,11 +2,56 @@ package local.clilauncher
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 /** One note or task. [made] keeps its place in the list, [changed] decides which copy wins, and [gone] remembers a deletion.
  * [extra] is whatever else the file says about it, as JSON. A newer app wrote that, so it is kept and handed back untouched. */
-data class Item(val id: String, val note: Boolean, val text: String, val done: Boolean, val made: Long, val changed: Long, val gone: Boolean = false, val extra: String = "")
+data class Item(val id: String, val note: Boolean, val text: String, val done: Boolean, val made: Long, val changed: Long, val gone: Boolean = false, val extra: String = "") {
+    private val more by lazy { runCatching { JSONObject(extra) }.getOrDefault(JSONObject()) }
+    /** When a task is due, as written in the file, or null. */
+    val due: Due? get() = Due.read(more.optString("due"))
+    val pinned get() = more.optBoolean("pinned")
+    /** Where it is shown. Without one it goes by when it was made. */
+    val place get() = more.optLong("place", made)
+    /** With one detail changed, or taken away when [v] is null. The rest stays, whoever wrote it. */
+    fun with(k: String, v: Any?): Item {
+        val o = JSONObject(extra.ifEmpty { "{}" }); if (v == null) o.remove(k) else o.put(k, v)
+        return copy(extra = if (o.length() == 0) "" else JSONObject().apply { o.keys().asSequence().sorted().forEach { put(it, o.get(it)) } }.toString())
+    }
+}
+
+/** A day, or a day and a time, wherever the phone happens to be. */
+data class Due(val at: LocalDateTime, val timed: Boolean) {
+    override fun toString() = if (timed) at.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm")) else at.toLocalDate().toString()
+    fun late(now: LocalDateTime) = if (timed) at.isBefore(now) else at.toLocalDate().isBefore(now.toLocalDate())
+    fun words(now: LocalDateTime): String {
+        val d = at.toLocalDate(); val today = now.toLocalDate()
+        val day = when (d) { today -> "today"; today.plusDays(1) -> "tomorrow"; today.minusDays(1) -> "yesterday"
+            else -> d.format(DateTimeFormatter.ofPattern(if (d.year == today.year) "EEE d MMM" else "EEE d MMM yyyy")).lowercase() }
+        return (if (late(now)) "overdue, " else "due ") + day + if (timed) at.format(DateTimeFormatter.ofPattern(" HH:mm")) else ""
+    }
+
+    companion object {
+        fun read(s: String): Due? = runCatching { if ('T' in s) Due(LocalDateTime.parse(s.take(16)), true) else Due(LocalDate.parse(s).atStartOfDay(), false) }.getOrNull()
+
+        /** Reads a day or time that is all of [s], such as "fri 2pm". */
+        fun typed(s: String, now: LocalDateTime): Due? = Booking.read("$s x", now)?.takeIf { it.what == "x" }?.let { Due(it.start, it.end != null) }
+
+        /** Splits "order plate fri 2pm" into the task and when it is due. Sizes such as 3/4 and 6.30 at the end stay in the task unless it says due. */
+        fun split(s: String, now: LocalDateTime): Pair<String, Due?> {
+            val w = s.trim().split(Regex("\\s+"))
+            for (i in 1 until w.size) {
+                val said = w[i].lowercase() == "due"; val end = w.drop(if (said) i + 1 else i).joinToString(" ")
+                if (end.isEmpty() || !said && Regex("\\d+[/.]\\d+").matches(end)) continue
+                typed(end, now)?.let { return w.take(i).joinToString(" ") to it }
+            }
+            return s to null
+        }
+    }
+}
 
 class NotOurs(why: String) : Exception(why)
 
@@ -24,7 +69,11 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     val notes get() = live(items, true)
     val tasks get() = live(items, false)
 
-    fun add(note: Boolean, text: String) { val l = items; save(l + fresh(l, note, Task(false, text))) }
+    fun add(note: Boolean, text: String, due: Due? = null) { val l = items; save(l + fresh(l, note, Task(false, text)).with("due", due?.toString())) }
+    fun due(id: String, d: Due?) = change(setOf(id)) { it.with("due", d?.toString()) }
+    fun pin(id: String) = change(setOf(id)) { it.with("pinned", if (it.pinned) null else true) }
+    /** Moves [a] to the other side of its neighbour [b]. */
+    fun swap(a: Item, b: Item) { val same = a.place == b.place; val down = shown.compare(a, b) < 0; change(setOf(a.id, b.id)) { it.with("place", if (it.id == b.id) a.place else if (!same) b.place else b.place + if (down) 1 else -1) } }
     fun edit(id: String, text: String) = change(setOf(id)) { it.copy(text = text, gone = false) }
     fun tick(id: String) = change(setOf(id)) { it.copy(done = !it.done) }
     /** The words and details go too: only the fact that it was deleted is kept. */
@@ -65,11 +114,16 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
         private const val YEAR = 366L * 24 * 60 * 60 * 1000
         private val OURS = Regex("^\\s*\\{\\s*\"app\"\\s*:\\s*\"cli-notes\"")
         private val order = compareBy<Item>({ it.made }, { it.id })
+        /** Pinned first, then by place. */
+        private val shown = compareBy<Item>({ !it.pinned }, { it.place }, { it.id })
+        private val TAG = Regex("(?<=^|\\s)#(?=[\\p{L}\\p{N}_-]*\\p{L})[\\p{L}\\p{N}_-]+")
+        /** The tags in some words, such as #work. #6 is a size and not a tag. */
+        fun tags(s: String) = TAG.findAll(s).map { it.value.lowercase() }.toSet()
         /** Later change wins. A tie has to come out the same on every device. */
         private val newer = compareBy<Item>({ it.changed }, { it.gone }, { it.done }, { it.text }, { it.extra })
         private val KNOWN = setOf("id", "kind", "text", "done", "made", "changed", "deleted")
 
-        fun live(l: List<Item>, note: Boolean) = l.filter { it.note == note && !it.gone }.sortedWith(order)
+        fun live(l: List<Item>, note: Boolean) = l.filter { it.note == note && !it.gone }.sortedWith(shown)
 
         fun merge(a: List<Item>, b: List<Item>, now: Long) = (a + b).groupBy { it.id }.map { (_, same) -> same.maxWith(newer) }
             .filter { !it.gone || it.changed > now - YEAR }.sortedWith(order)

@@ -199,6 +199,7 @@
 
         <receiver android:name=".TimerReceiver" android:exported="false" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name=".DueReceiver" android:exported="false" />
 
         <!-- Shizuku connects through this. Only the system and Shizuku hold that permission. -->
         <provider
