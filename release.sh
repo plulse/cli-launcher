@@ -17,8 +17,8 @@ B=$(($(git log --all --format= -p -- BUILD | sed -n 's/^+\([0-9][0-9]*\)$/\1/p' 
 git add -A && git diff --cached --quiet || git commit -qm "$NOTES"
 # Set UNTESTED=1 to go on anyway: the release workflow still won't publish anything that fails.
 if [ -z "${UNTESTED:-}" ]; then
-  T=$(gh api "repos/{owner}/{repo}/actions/workflows/test.yml/runs?branch=main&event=push&per_page=1" --jq '.workflow_runs[0].conclusion' 2>/dev/null || true)
-  [ "$T" = success ] || { echo "The newest Test of main on GitHub has not passed. Push, wait for Test, then try again."; exit 1; }
+  # A test that is still running is fine too, because the release workflow waits for it.
+  [ -n "$(tools/tested.sh 2>/dev/null || true)" ] || { echo "GitHub has not tested this code, or it failed. Push it, then try again."; exit 1; }
 fi
 echo "$V" > VERSION; echo "$B" > BUILD
 printf '## %s (build %s), %s\n%s\n\n' "$V" "$B" "$(date +%F)" "$NOTES" | cat - CHANGELOG.md > CHANGELOG.new

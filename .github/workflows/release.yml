@@ -7,15 +7,17 @@ permissions:
 concurrency: release
 
 jobs:
-  # Each change is tested once. A release itself only changes text, VERSION and BUILD, so what counts is the
-  # last commit that changed anything else. Tests only run here if that one has not passed them on main.
+  # Each change is tested once. A pass of the same code on any branch counts, a test of it that is still
+  # running is waited for, and only code that has neither is tested here.
   tested:
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read
     outputs:
       test: ${{ steps.look.outputs.test }}
+      run: ${{ steps.look.outputs.run }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -26,21 +28,44 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          C=$(git log -1 --format=%H -- . ':(exclude,glob)**/*.md' ':!VERSION' ':!BUILD')
-          N=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/test.yml/runs?head_sha=$C&event=push&branch=main&status=success" --jq .total_count)
-          if [ "$N" -gt 0 ]; then echo "test=passed" >> "$GITHUB_OUTPUT"; echo "::notice::$C has already passed."; else echo "::notice::$C has not passed yet, so the tests run now."; fi
+          T=$(tools/tested.sh) || T=
+          case "$T" in
+            passed*) echo "test=passed" >> "$GITHUB_OUTPUT"; echo "::notice::This code has already passed, in ${T#* }." ;;
+            running*) echo "test=running" >> "$GITHUB_OUTPUT"; echo "run=${T#* }" >> "$GITHUB_OUTPUT"; echo "::notice::This code is being tested in run ${T#* }, so that is waited for." ;;
+            *) echo "test=none" >> "$GITHUB_OUTPUT"; echo "::notice::This code has not passed yet, so the tests run now." ;;
+          esac
+  waited:
+    needs: tested
+    if: needs.tested.outputs.test == 'running'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.tested.outputs.run }}
+        run: |
+          set -eu
+          while :; do
+            S=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq 'if .status == "completed" then .conclusion else "running" end') || S=running
+            [ "$S" = running ] || break
+            sleep 15
+          done
+          echo "Run $RUN: $S"
+          [ "$S" = success ] || { echo "::error::The test of this code ended as $S, so nothing is released."; exit 1; }
   test:
     needs: tested
-    if: needs.tested.outputs.test != 'passed'
+    if: needs.tested.outputs.test == 'none'
+    permissions:
+      actions: read
+      contents: read
     uses: ./.github/workflows/test.yml
-  release:
-    needs: [tested, test]
-    # Said in full, since a job is otherwise left out when the one before it was.
-    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.tested.result == 'success' && (needs.tested.outputs.test == 'passed' || needs.test.result == 'success') }}
+  # Runs alongside the tests, to save time. Nothing is published unless they pass.
+  build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: write
     steps:
       - name: Check the signing key is there
         env:
@@ -74,6 +99,29 @@ jobs:
           grep -q dc423c5cfcfd70122c7c8e78402d66b5aa8d329b0b8df8a21db548572ce0aee4 certs.txt || { echo "::error::Signed with the wrong key."; exit 1; }
           "$TOOLS/aapt2" dump badging "$APK" > badging.txt
           grep -q "versionCode='$B' versionName='$V'" badging.txt || { echo "::error::The APK has the wrong version."; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: cli-launcher-*-full.apk
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: [tested, waited, test, build]
+    # Said in full, since a job is otherwise left out when one before it was.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.tested.result == 'success'
+      && (needs.tested.outputs.test == 'passed' || needs.waited.result == 'success' || needs.test.result == 'success') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -13,7 +13,7 @@ A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7
 - `Faults.kt` there writes down crashes for the `log` command. They stay on the phone.
 - `Extras.kt` there holds the background picture and music controls.
 - `design/mockup.html`: the design it was built from. Earlier versions are in the git history.
-- `./release.sh 1.0.1 "What changed"`: build, commit and tag, once GitHub has tested the commit.
+- `./release.sh 1.0.1 "What changed"`: build, commit and tag, once GitHub has tested the code or is testing it. `tools/tested.sh` finds that out, and GitHub uses it too, so the same code is only tested once.
 - Version numbers go up by 0.1 for new features and by 0.0.1 for fixes. `release.sh` refuses anything else.
 - `./undo.sh 1.1.0 1.2.1`: release the code of 1.1.0 again as 1.2.1.
 - To publish: push `main`, then in GitHub open Actions > Release > Run workflow. It needs the `SIGNING_KEY` secret, which is `tar cz release.jks signing.properties | base64 -w0`.

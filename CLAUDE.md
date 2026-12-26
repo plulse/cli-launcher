@@ -8,7 +8,7 @@ CLI Launcher, CLI Desktop and CLI Keyboard carry this part word for word. Change
 
 - **Pushing:** finished, tested commits go to `main` without asking. Push once per finished update, not after each step. Try things out on a separate branch. No pull requests unless asked, and never rewrite history or move a tag without asking.
 - **Versions:** up 0.1 for features, 0.0.1 for fixes. Nothing else.
-- **Testing:** GitHub tests every push that changes more than text. Each change is tested once: a release uses the pass it already has on `main`, and only runs what is missing. Run the tests a change needs here before pushing, and look at pictures of any screen that changed. Slow tests that only matter to a release run before a release.
+- **Testing:** GitHub tests every push that changes more than text. Each change is tested once: a release uses the pass that same code already has, on any branch, and only runs what is missing. Run the tests a change needs here before pushing, and look at pictures of any screen that changed. Slow tests that only matter to a release run before a release.
 - **When a test fails on GitHub:** read the full log and any crash log before changing anything, and have the test print them if it doesn't. If the cause is still not clear, try several fixes at once on a separate branch, instead of one after another.
 - **Releasing:** only when the owner says so, such as "release 1.15.0". Yes to a feature or a plan is not yes to a release. GitHub builds, signs, checks and publishes. Then download the published file, check its version, key and permissions, and only then say it can be installed.
 - **After each release:** once it is checked, review it in the same reply: what was done, how it was done, how long each part took, what went wrong or was done twice, and what would make the next one quicker or better. Measure from the run times, commits and session record, and say what is an estimate. Keep it to about a page, with at most three improvements, best first, and what each would save. Say so if there are none. Don't make them until the owner picks. If one would help the other apps, tell their sessions once it is picked.
@@ -37,14 +37,14 @@ Needs JDK 21, Gradle 8.14 and Android SDK 36, with `ANDROID_HOME` set.
 
 - All tests: `gradle testFullDebugUnitTest` (about 2 minutes). One: add `--tests '*DueTest'`. Pictures of each screen land in `app/build/shots`, so look at them after changing a screen.
 - `Screen` in the tests drives the real screens: `type("task x")`, `tap("done")`, `texts()`, `shot("name")`.
-- Every push that changes more than text is tested on GitHub (`test.yml`, about 8 minutes), also on a virtual phone with Android 17 (`phone/test.py`). That one covers alarms with the screen off, the hourly check, a restart, time zones and crashes. Its pictures are kept with the run as `phone-pictures`.
+- Every push that changes more than text is tested on GitHub (`test.yml`, about 8 minutes), also on a virtual phone with Android 17 (`phone/test.py`). That one covers alarms with the screen off, the hourly check, a restart, time zones and crashes. Its pictures are kept with the run as `phone-pictures`, with small copies in the log: save the log of the phone job and run `python3 phone/pictures.py read <log> <folder>`.
 - What only the real phone shows: the fold, the front screen, Samsung's own settings, Shizuku, AnkiDroid and the cloud drive. Say so, and ask the owner to try it.
 
 ## Releasing
 
-1. Wait until the newest Test of `main` has passed on GitHub.
+1. Push the finished work. Its Test on GitHub has to have passed or still be running (`tools/tested.sh` says which).
 2. `./release.sh 1.15.0 "What changed"`. It writes `CHANGELOG.md`, commits and tags, and builds a copy in `dist/` if the signing files are here. The notes are what people read in Obtainium.
-3. Push `main`, not the tag: GitHub makes the tag. Then run the Release workflow. It tests if that is still needed, signs with the `SIGNING_KEY` secret, checks the version and the key, and publishes.
+3. Push `main`, not the tag: GitHub makes the tag. Then run the Release workflow. It builds while it waits for a test that is still running, or tests the code itself if nothing has. It signs with the `SIGNING_KEY` secret, checks the version and the key, and publishes only if the tests pass.
 4. Check that the release is the latest one, then tell the owner to update in Obtainium.
 
 To go back, `./undo.sh 1.14.1 1.15.1` releases old code as a new version.
