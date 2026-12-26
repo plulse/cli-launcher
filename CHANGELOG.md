@@ -1,3 +1,6 @@
+## 1.16.0 (build 25), 2026-12-26
+Half fold the phone with Anki as the selected panel, and the card fills the half that stands up, with large words. The deck, sounds and four big grade keys are on the half that lies down. Long cards scroll. With favourites selected, laptop mode is the clock as before.
+
 ## 1.15.0 (build 24), 2026-12-26
 The phone notices changes from the PC by itself, about every hour and when you come back to the home screen. remind now adds a task that syncs, and old reminders move over. Due times follow the time zone. Tasks can repeat on chosen days, such as every mon wed fri. New commands: search, done, list and log.
 
