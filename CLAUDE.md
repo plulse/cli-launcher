@@ -10,6 +10,7 @@ CLI Launcher, CLI Desktop, CLI Keyboard and CLI Dictionary carry this part word 
 - **Versions:** up 0.1 for features, 0.0.1 for fixes. Nothing else.
 - **Testing:** GitHub tests every push that changes more than text. Each change is tested once: a release uses the pass that same code already has, on any branch, and only runs what is missing. Run the tests a change needs here before pushing, a new test alone before the rest, and look at pictures of any screen that changed. Slow tests that only matter to a release run before a release.
 - **When a test fails on GitHub:** read the full log and any crash log before changing anything, and have the test print them if it doesn't. If the cause is still not clear, try several fixes at once on a separate branch, instead of one after another.
+- **Virtual phone:** Android's emulator 37.3 can crash when an app is left, as Android saves a picture of it. It isn't the app's fault. So a phone test leaves the app last, after everything else is checked.
 - **Releasing:** only when the owner says so, such as "release 1.15.0". Yes to a feature or a plan is not yes to a release. GitHub builds, signs, checks and publishes. Then download the published file, check its version, key and permissions, and only then say it can be installed.
 - **After each release:** once it is checked, review it in the same reply: what was done, how it was done, how long each part took, what went wrong or was done twice, and what would make the next one quicker or better. Measure from the run times, commits and the thread's record, and say what is an estimate. Keep it to about a page, with at most three improvements, best first, and what each would save. Say so if there are none. Don't make them until the owner picks. If one would help the other apps, start a thread for each of them once it is picked.
 - **Waiting:** wait to be told when a run is finished instead of checking again and again, because each check rereads the whole conversation. If nothing will tell you, set one check-in for just after the run should end. The usual times are under Building and testing, Tests or Releasing below.
@@ -17,6 +18,7 @@ CLI Launcher, CLI Desktop, CLI Keyboard and CLI Dictionary carry this part word 
 - **Public repository:** never commit signing keys, real names, email addresses or real notes. Test data is made up.
 - **Keys:** the signing key stays the same for good, or installed copies can't update.
 - **Threads:** work happens in threads of the **CLI apps** project. Start a new thread for each app and batch of work, named after it, such as "Launcher 1.16: checklists on PC".
+- **New app:** at the start, ask the owner for all of its setup in one list: the repository, the Claude app's access to it, the signing key as a secret, and any website the building needs. Build what doesn't need them meanwhile.
 - **Shared tables:** when numbers in `answers/` in `plulse/cli-launcher` are new or change, the owner checks them before the other apps start to copy them.
 - **Shared notes file:** its rules are in `notes-format/` in `plulse/cli-launcher`. Change them there first.
 
