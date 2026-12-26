@@ -110,6 +110,9 @@ def main():
     try:
         w.install(next((HERE / 'build').glob('*.pbw')))
         w.expect(KIND=HELLO, VERSION=1); w.shot('asking')
+        # Not switched on in the launcher yet. Pressing the row asks again.
+        w.refuse = True; w.press('Select'); w.expect(KIND=HELLO, VERSION=1); time.sleep(.5); w.shot('ask-again')
+        w.refuse = False; w.press('Select'); w.expect(KIND=HELLO, VERSION=1)
         w.state(DAY); w.shot('today')
         w.press('Select'); w.expect(KIND=TICK, ID='0123456789abcdef', DONE=1)
         w.state(DAY.replace('0123456789abcdef\tl', '0123456789abcdef\td')); w.shot('ticked')

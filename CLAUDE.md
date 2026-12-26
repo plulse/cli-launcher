@@ -42,6 +42,7 @@ Needs JDK 21, Gradle 8.14 and Android SDK 36, with `ANDROID_HOME` set.
 - All tests: `gradle testFullDebugUnitTest` (about 2 minutes). One: add `--tests '*DueTest'`. Pictures of each screen land in `app/build/shots`, so look at them after changing a screen.
 - `Screen` in the tests drives the real screens: `type("task x")`, `tap("done")`, `texts()`, `shot("name")`.
 - Every push that changes more than text is tested on GitHub (`test.yml`, about 7.5 minutes, so check in after 8), also on a virtual phone with Android 17 (`phone/test.py`). That one covers alarms with the screen off, the hourly check, a restart, time zones and crashes. Its pictures are kept with the run as `phone-pictures`, with small copies in the log: save the log of the phone job and run `python3 phone/pictures.py read <log> <folder>`.
+- CLI Watch, in `watch/`, has its own thread and its own test: `watch/test/run.sh` (about half a minute, needs `pebble-tool` and the Pebble SDK, which the top of the script names). GitHub runs it when `watch/` changes (`watch.yml`, about 1.5 minutes), and a push that changes nothing else skips the launcher's tests. What the watch and the launcher say to each other is in `watch/messages.md`: change that first, then both sides.
 - What only the real phone shows: the fold, the front screen, Samsung's own settings, Shizuku, AnkiDroid and the cloud drive. Say so, and ask the owner to try it.
 
 ## Releasing

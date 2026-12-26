@@ -10,3 +10,4 @@ notes.json
 build.txt
 start.txt
 __pycache__/
+.lock-waf*

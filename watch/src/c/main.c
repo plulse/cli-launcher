@@ -26,7 +26,7 @@ static GFont s_font, s_small, s_japanese;
 static char s_text[MAX_LINES + 1], s_said[64], s_all[160];
 static List s_list;
 static time_t s_end;
-static bool s_known, s_waiting;
+static bool s_known, s_waiting, s_failed;
 
 static GFont font_for(const char *text) {
   return lines_japanese(text) ? s_japanese : s_font;
@@ -60,12 +60,15 @@ static void send(int kind, int key, const char *text, int number) {
   if (kind == SAY_TIMER) dict_write_uint16(out, MINUTES, number);
   if (app_message_outbox_send() != APP_MSG_OK) { note("not sent, try again", WARN); return; }
   s_waiting = true;
+  s_failed = false;
 }
 
 static void sent(DictionaryIterator *it, void *context) { s_waiting = false; }
 
 static void not_sent(DictionaryIterator *it, AppMessageResult why, void *context) {
   s_waiting = false;
+  s_failed = true;
+  menu_layer_reload_data(s_menu);
   if (!connection_service_peek_pebble_app_connection()) note("phone not connected", WARN);
   else note("not sent. On the phone: options, watch", WARN);
 }
@@ -142,6 +145,12 @@ static void draw_header(GContext *ctx, const Layer *cell, uint16_t section, void
   graphics_draw_line(ctx, GPoint(0, box.size.h - 1), GPoint(box.size.w, box.size.h - 1));
 }
 
+// A bright line around the chosen row, which should show in sunlight too.
+static void border(GContext *ctx, const Layer *cell) {
+  graphics_context_set_stroke_color(ctx, FG);
+  graphics_draw_rect(ctx, layer_get_bounds(cell));
+}
+
 static void draw_line(GContext *ctx, const Layer *cell, const char *text, GColor colour, int left) {
   graphics_context_set_text_color(ctx, colour);
   graphics_draw_text(ctx, text, font_for(text), GRect(left, 5, layer_get_bounds(cell).size.w - left - EDGE, 24), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
@@ -149,6 +158,7 @@ static void draw_line(GContext *ctx, const Layer *cell, const char *text, GColor
 
 static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *at, void *context) {
   const bool on = menu_cell_layer_is_highlighted(cell);
+  if (on) border(ctx, cell);
   if (at->section == TASKS && s_list.task_count) {
     const Task *t = &s_list.tasks[at->row];
     const int high = words_size(t->words).h;
@@ -158,7 +168,7 @@ static void draw_row(GContext *ctx, const Layer *cell, MenuIndex *at, void *cont
     graphics_context_set_text_color(ctx, t->late && !t->done ? WARN : on ? HI : DIM);
     graphics_draw_text(ctx, t->when, s_small, GRect(BOX, high + 7, PBL_DISPLAY_WIDTH - BOX - EDGE, 18), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   } else if (at->section == TASKS) {
-    draw_line(ctx, cell, s_known ? "nothing due" : "asking the phone", on ? HI : DIM, EDGE);
+    draw_line(ctx, cell, s_known ? "nothing due" : s_failed ? "ask again" : "asking the phone", on ? HI : DIM, EDGE);
   } else if (at->section == CLOCK) {
     char left[12];
     lines_time(left, s_end - time(NULL));
@@ -216,6 +226,7 @@ static int16_t choice_height(MenuLayer *menu, MenuIndex *at, void *context) { re
 
 static void draw_choice(GContext *ctx, const Layer *cell, MenuIndex *at, void *context) {
   char text[16];
+  if (menu_cell_layer_is_highlighted(cell)) border(ctx, cell);
   snprintf(text, sizeof text, "%d min", CHOICES[at->row]);
   draw_line(ctx, cell, text, menu_cell_layer_is_highlighted(cell) ? HI : FG, EDGE);
 }
