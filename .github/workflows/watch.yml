@@ -1,0 +1,39 @@
+# Builds CLI Watch and uses it on Pebble's emulator. A release runs it too, and publishes the app it made.
+name: Watch
+on:
+  push:
+    branches: ['**']
+    paths: ['watch/**', '!**.md', .github/workflows/watch.yml]
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Get Pebble's tools
+        run: |
+          set -eu
+          sudo apt-get -qq update && sudo apt-get -qq install -y libsdl2-2.0-0 libglib2.0-0 libpixman-1-0 zlib1g libsndio7.0 > /dev/null
+          python3 -m pip install --quiet --break-system-packages uv==0.11.32
+          uv tool install --quiet --python 3.13 pebble-tool==5.5.1
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/pebble" sdk install 4.44 > sdk.txt 2>&1 || { tail -40 sdk.txt; exit 1; }
+      - run: watch/test/run.sh
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: watch-pictures
+          path: watch/build/shots
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: watch
+          path: watch/build/cli-watch-*.pbw
+          if-no-files-found: error

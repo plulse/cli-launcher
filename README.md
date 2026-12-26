@@ -24,10 +24,19 @@ To restore from the backup: `git clone cli-launcher-history.bundle cli-launcher`
 
 Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testFullDebugUnitTest` saves pictures to `app/build/shots`. GitHub runs them on every push, and also uses the app on a virtual phone (`phone/test.py`).
 
+## CLI Watch
+
+`watch/` is an app for the Pebble Time 2, written in C: today's tasks to tick, the timer, and a few commands you choose. It talks to the launcher through the Pebble app on the phone, as `watch/messages.md` says, and never goes online. Its version is in `watch/package.json`.
+
+- `src/c/main.c` there is the app, and `lines.c` reads what the launcher sends.
+- `watch/test/run.sh` builds and tests it on Pebble's emulator, and saves pictures to `watch/build/shots`. GitHub does the same (`watch.yml`) when something in `watch/` changes.
+- Each release of the launcher has the watch app as a second file, `cli-watch-0.1.0.pbw`. Open it on the phone with the Pebble app.
+
 ## Licence
 
 The code here is under the MIT licence, see `LICENSE.md`. Other people's parts keep their own, and the app shows them all under options > licences:
 
 - The Hack font, also inside `design/mockup.html`: MIT and the Bitstream Vera licence, see `licences/Hack.md`.
+- The Japanese letters in CLI Watch, from DotGothic16: SIL Open Font License, see `watch/licences/DotGothic16.md`.
 - Shizuku's library: MIT, see `licences/MIT.md`.
 - Android's `androidx` libraries, Kotlin's and the Gradle wrapper: Apache 2.0, see `licences/Apache-2.0.md`.

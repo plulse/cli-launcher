@@ -105,11 +105,14 @@ jobs:
           path: cli-launcher-*-full.apk
           if-no-files-found: error
           retention-days: 1
+  # Builds CLI Watch and tests it, which takes less time than the rest.
+  watch:
+    uses: ./.github/workflows/watch.yml
   publish:
-    needs: [tested, waited, test, build]
+    needs: [tested, waited, test, build, watch]
     # Said in full, since a job is otherwise left out when one before it was.
     if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.tested.result == 'success'
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.build.result == 'success' && needs.watch.result == 'success' && needs.tested.result == 'success'
       && (needs.tested.outputs.test == 'passed' || needs.waited.result == 'success' || needs.test.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -122,6 +125,9 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: release
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: watch
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -134,4 +140,4 @@ jobs:
             exit 0
           fi
           awk '/^## /{n++} n==1 && !/^## /' CHANGELOG.md > notes.txt
-          gh release create "v$V" --target "$GITHUB_SHA" --title "CLI Launcher $V" --notes-file notes.txt "cli-launcher-$V-full.apk"
+          gh release create "v$V" --target "$GITHUB_SHA" --title "CLI Launcher $V" --notes-file notes.txt "cli-launcher-$V-full.apk" cli-watch-*.pbw

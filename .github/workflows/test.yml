@@ -4,7 +4,8 @@ on:
   push:
     branches: ['**']
     # A release only changes these, and the Release workflow runs the tests itself.
-    paths-ignore: ['**.md', VERSION, BUILD]
+    # CLI Watch has its own test, in watch.yml.
+    paths-ignore: ['**.md', VERSION, BUILD, 'watch/**', .github/workflows/watch.yml]
   pull_request:
   workflow_call:
   workflow_dispatch:

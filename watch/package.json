@@ -1,0 +1,25 @@
+{
+  "name": "cli-watch",
+  "author": "plulse",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "CLI Watch",
+    "uuid": "ef524b80-8723-4fef-86e3-692678ab2369",
+    "sdkVersion": "3",
+    "enableMultiJS": false,
+    "targetPlatforms": ["emery"],
+    "watchapp": { "watchface": false },
+    "usesPermissions": [{ "name": "Timeline", "reason": "To show tasks with a time" }],
+    "companionApp": { "android": { "url": "https://github.com/plulse/cli-launcher/releases", "apps": [{ "package": "local.clilauncher" }] } },
+    "resources": {
+      "media": [
+        { "type": "font", "name": "JAPANESE_16", "file": "japanese.ttf", "extended": true },
+        { "type": "font", "name": "HACK_18", "file": "hack.ttf", "characterRegex": "[ -~\u00a0-\u017f\u2010-\u2027\u20ac\u2122\u2190-\u2193\u2260-\u2265]" },
+        { "type": "font", "name": "HACK_14", "file": "hack.ttf", "characterRegex": "[ -~\u00a0-\u017f\u2010-\u2027\u20ac\u2122\u2190-\u2193\u2260-\u2265]" }
+      ]
+    }
+  }
+}
