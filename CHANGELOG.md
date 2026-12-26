@@ -1,3 +1,6 @@
+## 1.17.0 (build 26), 2026-12-26
+Steel by the metre, such as 310ub40.4 6m or 100x50x3 rhs 6m x4. tap and bolt give the tapping drill, spanner and hole for metric, UNC and UNF threads, such as tap m12 or tap 1/2 unc. streak shows how long you have kept up a repeating task, and week looks back at the last seven days and ahead to the next. quiet <app> folds that app's notifications into one line, and loud <app> brings them back. Text shared to CLI task gets its due time from the words. A fraction such as 3/4" in shared text is no longer read as 4 inches.
+
 ## 1.16.0 (build 25), 2026-12-26
 Half fold the phone with Anki as the selected panel, and the card fills the half that stands up, with large words. The deck, sounds and four big grade keys are on the half that lies down. Long cards scroll. With favourites selected, laptop mode is the clock as before.
 
