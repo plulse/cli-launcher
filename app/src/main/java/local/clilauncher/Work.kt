@@ -35,7 +35,7 @@ object Units {
 
     private val partner = mapOf("mm" to "in", "cm" to "in", "m" to "ft", "km" to "mi", "in" to "mm", "ft" to "m", "yd" to "m", "mi" to "km", "g" to "oz", "kg" to "lb", "t" to "lb", "lb" to "kg", "oz" to "g",
         "kpa" to "psi", "mpa" to "psi", "bar" to "psi", "psi" to "kpa", "n" to "lbf", "kn" to "lbf", "lbf" to "n", "nm" to "ftlb", "ftlb" to "nm", "ml" to "l", "l" to "gal", "gal" to "l", "kmh" to "mph", "mph" to "kmh", "ms" to "kmh", "c" to "f", "f" to "c")
-    private val measure = Regex("(?<![\\d.])(-?\\d+(?:\\.\\d+)?)\\s*°?([a-z]+(?:/[a-z]+)?|\")(?![a-z\\d])")
+    private val measure = Regex("(?<![\\d./])(-?\\d+(?:\\.\\d+)?)\\s*°?([a-z]+(?:/[a-z]+)?|\")(?![a-z\\d])")
 
     /** Every size in some text, with what it is in the other system: "25.4 mm = 1 in". */
     fun common(text: String): List<String> = measure.findAll(text.lowercase().replace(Regex("(?<=\\d),(?=\\d{3}(?!\\d))"), "")).mapNotNull { m ->

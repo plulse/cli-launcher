@@ -49,7 +49,7 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
         return copy(extra = if (o.length() == 0) "" else JSONObject().apply { o.keys().asSequence().sorted().forEach { put(it, o.get(it)) } }.toString())
     }
 
-    private companion object { const val MOST = 100 }
+    companion object { const val MOST = 100 }
 }
 
 /** A day, or a day and a time, wherever the phone happens to be. */
@@ -139,7 +139,7 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
     /** Takes ticked tasks off the list, but [done] still knows them. */
     fun clear(ids: Collection<String>) = change(ids.toSet()) { it.cleared() }
     /** What was ticked on each day from [from] to [to]. */
-    fun done(from: LocalDate, to: LocalDate): Map<LocalDate, List<String>> = items.flatMap { i -> i.words?.let { w -> i.days.distinct().filter { it in from..to }.map { it to w } } ?: emptyList() }.groupBy({ it.first }, { it.second }).toSortedMap()
+    fun done(from: LocalDate, to: LocalDate) = done(items, from, to)
     /** Puts back [old] copies as they were. */
     fun restore(old: List<Item>) { val by = old.associateBy { it.id }; change(by.keys) { by.getValue(it.id) } }
 
@@ -187,6 +187,8 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
         /** Later change wins. A tie has to come out the same on every device. */
         private val newer = compareBy<Item>({ it.changed }, { it.gone }, { it.done }, { it.text }, { it.extra })
         private val KNOWN = setOf("id", "kind", "text", "done", "made", "changed", "deleted")
+
+        fun done(l: List<Item>, from: LocalDate, to: LocalDate): Map<LocalDate, List<String>> = l.flatMap { i -> i.words?.let { w -> i.days.distinct().filter { it in from..to }.map { it to w } } ?: emptyList() }.groupBy({ it.first }, { it.second }).toSortedMap()
 
         fun live(l: List<Item>, note: Boolean) = l.filter { it.note == note && !it.gone }.sortedWith(shown)
 

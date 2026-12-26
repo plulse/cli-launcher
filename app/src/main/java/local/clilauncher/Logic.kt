@@ -126,6 +126,9 @@ sealed interface Cmd {
     data class Search(val words: String) : Cmd
     /** [which] is one of [DONE]. */
     data class Done(val which: String) : Cmd
+    /** Empty for every repeating task. */
+    data class Streaks(val words: String) : Cmd
+    data object Review : Cmd
     data object Lists : Cmd
     data class NewList(val word: String, val items: List<String>) : Cmd
     data class ShowList(val word: String) : Cmd
@@ -140,7 +143,9 @@ sealed interface Cmd {
     data class Open(val query: String) : Cmd
 
     companion object {
-        const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like"
+        const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like. For a section: weight 310ub40.4 6m, or 200pfc, 100x50x3 rhs, 48.3x3.2 chs, 75x75x6 ea or 100x10 flat"
+        const val TAP = "tap m12, or tap m12x1.5 for a fine thread. M3 to M36"
+        const val BOLT = "bolt m12. M3 to M36"
         const val CLEAR = "transparency 0 to 100, or transparency sidebars 0 to 100"
         const val ALARM = "alarm 6:30, or alarm 6pm"
         const val ROUTINE = "routine <word> = <command>, <command>. Use ; between them if one has a comma in it"
@@ -184,6 +189,8 @@ sealed interface Cmd {
                 "lists", "list" -> return Lists
                 "search" -> return Usage("search <words>")
                 "done" -> return Done("today")
+                "streak" -> return Streaks("")
+                "week" -> return Review
                 "log" -> return Log(false)
                 "event" -> return Usage(EVENT)
                 "widgets" -> return Widgets
@@ -198,6 +205,8 @@ sealed interface Cmd {
                 "tomorrow" -> return Agenda(true)
                 "reminders" -> return Reminders
                 "weight" -> return Usage(PLATE)
+                "tap" -> return Usage(TAP)
+                "bolt" -> return Usage(BOLT)
                 "text" -> return Usage("text <name> <message>")
                 "nav" -> return Usage("nav <address>")
                 "alarm" -> return Usage(ALARM)
@@ -234,6 +243,7 @@ sealed interface Cmd {
                     return if (' ' in rest) Usage(LIST) else ShowList(rest.lowercase())
                 }
                 "search" -> return Search(rest)
+                "streak" -> return Streaks(rest)
                 "done" -> return rest.lowercase().removePrefix("this ").let { if (it in DONE) Done(it) else Usage("done, then " + DONE.joinToString(", ")) }
                 "log" -> if (rest.lowercase() == "clear") return Log(true)
                 "button", "front", "tile" -> {
@@ -246,7 +256,9 @@ sealed interface Cmd {
                 "call" -> return Call(rest)
                 "web" -> return Web(rest)
                 "hide" -> return Hide(rest)
-                "weight" -> return Plate.weigh(rest)?.let { Say(it) } ?: Usage(PLATE)
+                "weight" -> return (Plate.weigh(rest) ?: Sections.weigh(rest))?.let { Say(it) } ?: Usage(PLATE)
+                "tap" -> return Bolts.tap(rest)?.let { Say(it) } ?: Usage(TAP)
+                "bolt" -> return Bolts.bolt(rest)?.let { Say(it) } ?: Usage(BOLT)
                 "text" -> return if (' ' in rest) Text(rest.substringBefore(' '), rest.substringAfter(' ').trim()) else Usage("text <name> <message>")
                 "nav" -> return Navigate(rest)
                 "alarm" -> return Alarm(rest)
@@ -271,7 +283,7 @@ sealed interface Cmd {
                     return if (cut > 0) Move(rest.take(cut).trim(), rest.substring(cut + 1).trim('/').lowercase()) else Usage("move <app> <folder>")
                 }
             }
-            Units.convert(q)?.let { return Say(it) }
+            (Units.convert(q) ?: Sections.weigh(q))?.let { return Say(it) }
             return if (Calc.looksLikeSum(q)) Sum(Calc.eval(q)) else Open(q)
         }
     }

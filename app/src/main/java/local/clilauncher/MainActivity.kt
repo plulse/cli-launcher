@@ -919,6 +919,37 @@ open class MainActivity : Activity() {
         keepFresh({ Notebook(store).done(from, to) }, all) { doneTasks(which) }
     }
 
+    /** How often a repeating task was done in a row. With more than one to choose from, each is a row to tap. */
+    private fun streaks(words: String) {
+        val today = LocalDate.now(); val all = Notebook(store).tasks.filter { !it.done }
+        val named = all.filter { Notebook.matches(it.text, words) }.let { l -> l.filter { it.text.equals(words, true) }.ifEmpty { l } }
+        val l = named.mapNotNull { i -> Streak.of(i, today)?.let { i to it } }
+        if (l.size == 1) streak(l[0].first, l[0].second, today)
+        else if (l.isNotEmpty()) say { o -> l.forEach { (i, s) -> o.addView(row(i.text, s.words.substringBefore(',')) { streak(i, s, today) }) } }
+        else tell(if (named.isNotEmpty() && words.isNotEmpty()) "${named[0].text} doesn't repeat, so it has no streak." else if (words.isEmpty() || all.none { it.repeat != null }) "No task repeats yet. Type task <what> every mon wed fri." else "No repeating task has $words.")
+        keepFresh({ Notebook(store).tasks }, Notebook(store).tasks) { streaks(words) }
+    }
+
+    private fun streak(i: Item, s: Streak, today: LocalDate) = say { o ->
+        o.addView(text("${i.text}, ${i.repeat!!.words}", DIM)); o.addView(text(s.words))
+        if (s.best > 0) {
+            val day = DateTimeFormatter.ofPattern("d MMM")
+            o.addView(text(" ".repeat(8) + "m t w t f s s", DIM)); o.addView(text(s.grid(today).joinToString("\n") { (d, l) -> d.format(day).lowercase().padStart(6) + "  " + l })); o.addView(text("x done, - missed, o still to do", DIM))
+        }
+    }
+
+    /** The weekly review. */
+    private fun review() {
+        val now = LocalDateTime.now(); val w = Week(Notebook(store).items, now)
+        say { o ->
+            fun part(title: String, l: List<View>, colour: Int = DIM) { o.addView(text(title, colour)); l.ifEmpty { listOf(text("nothing")) }.forEach { o.addView(it) } }
+            fun open(l: List<Item>) = l.map { t -> row("[ ] " + t.text, Week.whenDue(t, now)) { openSide(notesSide) } }
+            part(Week.DONE, w.done.map { text("[x] " + Week.said(it)) }); part(Week.OVERDUE, open(w.overdue), if (w.overdue.isEmpty()) DIM else WARN); part(Week.NEXT, open(w.next))
+            o.addView(row("copy") { copy(w.text(now)) })
+        }
+        keepFresh({ Week(Notebook(store).items, now).text(now) }, w.text(now)) { review() }
+    }
+
     private fun copy(s: String) { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("CLI Launcher", s)); tell("copied") }
 
     private fun log(): Unit = say { o ->
@@ -1075,6 +1106,8 @@ open class MainActivity : Activity() {
             is Cmd.RunList -> runList(c.word)
             is Cmd.Search -> if (wanted(c.words).isEmpty()) tell("No note or task has ${c.words}.") else { openSide(notesSide); notesSide.search(c.words) }
             is Cmd.Done -> doneTasks(c.which)
+            is Cmd.Streaks -> streaks(c.words)
+            Cmd.Review -> review()
             is Cmd.Log -> if (c.clear) { Faults.clear(this); tell("log cleared") } else log()
             is Cmd.Text -> person(c.who, "text ${c.who} ${c.message}") { start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", c.message)) }
             is Cmd.Navigate -> if (!start(Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=" + Uri.encode(c.place))), quiet = true)) start(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=" + Uri.encode(c.place))))
@@ -1304,6 +1337,9 @@ open class MainActivity : Activity() {
             2400/3               work out a sum
             25.4mm in            convert units
             weight 2400x1200x6   plate, in mm
+            310ub40.4 6m x4      steel by the metre: ub, uc, pfc
+            100x50x3 rhs 6m      also shs, chs, ea, ua, flat
+            tap m12, bolt m12    drill, spanner and hole
             timer 10, timer off
             alarm 6:30
             remind 3pm <what>    adds a task that rings
@@ -1317,6 +1353,8 @@ open class MainActivity : Activity() {
             task <text> every mon wed fri
             search <words>       notes and tasks
             done, done week      what you ticked
+            week                 weekly review: done, overdue, next
+            streak, streak gym   how many in a row
             list <word> = <task>, <task>
             lists, list del <word>
             widgets

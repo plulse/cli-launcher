@@ -29,6 +29,7 @@ Don't suggest these again: lock screen work, a job timer, a calendar page, prese
 - Never commit `release.jks`, `signing.properties` or `dist/`.
 - An installed app has to survive every update. `Store` only gains keys, and `BUILD` only goes up.
 - `notes-format/` belongs here. The other apps follow it, so write a new detail there first, with cases in its `.json` files that every app tests, and start a thread for CLI Desktop to follow it before it is released.
+- `answers/` belongs here too: what all three apps must answer for sums, units, steel and bolts. Change it here first, then start a thread for each app that has to follow.
 - Ask before anything on the phone starts to need a new permission.
 
 ## Building and testing

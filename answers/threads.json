@@ -1,0 +1,19 @@
+[
+{"ask": "tap m12", "answer": "M12 x 1.75: 10.2 mm drill"},
+{"ask": "tap M12x1.5", "answer": "M12 x 1.5: 10.5 mm drill"},
+{"ask": "tap m12 x 1.75", "answer": "M12 x 1.75: 10.2 mm drill"},
+{"ask": "tap m10x1.0", "answer": "M10 x 1: 9 mm drill"},
+{"ask": "tap 20", "answer": "M20 x 2.5: 17.5 mm drill"},
+{"ask": "tap m13", "answer": null},
+{"ask": "tap m12x3", "answer": null},
+{"ask": "tap water", "answer": null},
+{"ask": "bolt m8", "answer": "M8: 13 mm spanner, 9 mm hole"},
+{"ask": "bolt m10", "answer": "M10: 16 mm spanner (older 17 mm), 11 mm hole"},
+{"ask": "bolt M12", "answer": "M12: 18 mm spanner (older 19 mm, structural 21 mm), 13.5 mm hole (structural 14 mm)"},
+{"ask": "bolt m20", "answer": "M20: 30 mm spanner (structural 32 mm), 22 mm hole"},
+{"ask": "bolt 16", "answer": "M16: 24 mm spanner (structural 27 mm), 17.5 mm hole (structural 18 mm)"},
+{"ask": "bolt m36", "answer": "M36: 55 mm spanner (structural 60 mm), 39 mm hole"},
+{"ask": "bolt m11", "answer": null},
+{"ask": "bolt m12x1.5", "answer": null},
+{"ask": "bolt on", "answer": null}
+]

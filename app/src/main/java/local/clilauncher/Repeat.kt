@@ -1,5 +1,6 @@
 package local.clilauncher
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 /** How often a task comes round: every [n] days, weeks or months, Monday to Friday, or on the days that [unit] names, such as "mon wed fri". [day] is the day of the month, so that the 31st comes back after February. */
@@ -19,6 +20,14 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
     fun next(due: Due, slot: Due?, now: LocalDateTime): Due {
         val from = slot ?: due; val after = maxOf(from.at, due.at)
         return generateSequence(1L) { it + 1 }.map { from.copy(at = step(from.at, it)) }.first { it.at > after && !it.late(now) && fits(it.at) }
+    }
+
+    /** The days it falls on, counted from [day]: the last one up to [from], and every one after that until the second after [to]. */
+    fun around(day: LocalDate, from: LocalDate, to: LocalDate): List<LocalDate> {
+        val start = day.atStartOfDay(); fun all(by: Int) = generateSequence(if (by > 0) 0L else -1L) { it + by }.map { step(start, it) }.filter { fits(it) }.map { it.toLocalDate() }
+        val before = ArrayList<LocalDate>(); for (d in all(-1)) { before += d; if (d <= from) break }
+        val l = before.reversed().toMutableList(); for (d in all(1)) { l += d; if (l.size > 1 && l[l.size - 2] > to) break }
+        return l.drop(l.indexOfLast { it <= from })
     }
 
     private fun step(t: LocalDateTime, k: Long) = when (unit) {

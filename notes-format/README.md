@@ -73,6 +73,24 @@ A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:
 
 `ticks.json` has examples for ticking, and `clears.json` for clearing: the item before, and after, without `changed`. `done` in `ticks.json` is given where it was `true` before, and `ticked` is how the task shows after.
 
+**Streaks.** `streak <words>` says how many times in a row a repeating task was done. It is worked out from `finished` and the days that count as done above, and nothing new is written down.
+
+- The days it falls on are counted both ways from `slot`, or from `due` without one, by the `repeat` it has now. Times of day don't matter. Each such day has a stretch that lasts until the day before the next one.
+- Each day it was ticked, taken once and in order, fills the stretch it is in. If that one is filled already, it fills the next one, because it was done early.
+- The streak is the number of filled stretches in a row up to now. The one that today is in breaks nothing while it is still open. `best` is the longest there has been.
+- With 100 days in `finished` and a streak that reaches the first of them, it says `100 or more in a row`, since older days are not kept.
+- The answer is `4 in a row, best 9`, or `not ticked yet`. Under it are the last five weeks, Monday to Sunday: `x` for a day it was ticked, `-` for a day it fell on whose stretch passed empty, though not before the first tick, `o` for the one still to do, if `due` is not after today, and `.` for the rest.
+- Words are looked for as in `search`, among tasks that are not ticked for good. One with exactly those words wins. With several, list them. `streak` alone lists every repeating task.
+
+`streaks.json` has examples: `words` is the answer and `weeks` the five lines.
+
+**Weekly review.** `week` shows three lists: `done in the last 7 days`, `overdue` and `due in the next 7 days`. Both sevens count today. An empty list says `nothing`.
+
+- Done has each text once, in the order they were first done in those days, then by `made`, and `, 4 times` if it was more than one day. It includes tasks cleared away as done.
+- Overdue and due have open tasks, soonest first. A repeating one shows once, on its next date, also when it was ticked today.
+
+`week.json` has examples.
+
 **Order.** Pinned items first, then by `place`, then by `id`. Ticked tasks may be shown after the others.
 
 To move an item, change only that item where possible, since a change to its neighbours could beat an edit of them on another device:

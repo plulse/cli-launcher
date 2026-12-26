@@ -1,0 +1,9 @@
+[
+{"ask": "Plate 2,400 mm long, 80 kg", "answer": ["2400 mm = 94.488 in", "80 kg = 176.37 lb"]},
+{"ask": "2400mm x 6 mm", "answer": ["2400 mm = 94.488 in", "6 mm = 0.23622 in"]},
+{"ask": "20°C", "answer": ["20 c = 68 f"]},
+{"ask": "100 km/h, then 100 kph", "answer": ["100 kmh = 62.137 mph"]},
+{"ask": "a 3/4\" bolt", "answer": []},
+{"ask": "room 12, 3 people", "answer": []},
+{"ask": "1 mm 2 mm 3 mm 4 mm 5 mm 6 mm", "answer": ["1 mm = 0.03937 in", "2 mm = 0.07874 in", "3 mm = 0.11811 in", "4 mm = 0.15748 in", "5 mm = 0.19685 in"]}
+]

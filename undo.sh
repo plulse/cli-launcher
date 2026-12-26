@@ -8,7 +8,7 @@ git rev-parse -q --verify "refs/tags/v$OLD" >/dev/null || { echo "There is no v$
 [ -z "$(git status --porcelain)" ] || { echo "Commit or drop your changes first."; exit 1; }
 git rm -rq --cached app design && rm -rf app/src app/build.gradle.kts design
 # Its tests go with it, or they would look for what the old code doesn't have.
-for d in notes-format phone; do
+for d in notes-format answers phone; do
   git rm -rq --cached --ignore-unmatch $d; rm -rf $d
   if git cat-file -e "v$OLD:$d" 2>/dev/null; then git checkout -q "v$OLD" -- $d; fi
 done
