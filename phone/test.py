@@ -113,8 +113,9 @@ def file():
     assert {i['text'] for i in json.loads(sh(f'cat {FILE}'))['items']} >= {'toolbox'} | ({'tea'} if alarms in PARTS else set()), sh(f'cat {FILE}')
 
 def computer():
-    """a change from the computer rings without opening the launcher"""
-    notes = json.loads(sh(f'cat {FILE}')); sh('am start -a android.settings.SETTINGS'); off()
+    """a change from the computer rings with the screen off"""
+    # From the home screen, because leaving another app can crash the virtual phone.
+    notes = json.loads(sh(f'cat {FILE}')); home(); off()
     now = int(sh('date +%s')); due = sh(f'date -d @{now - now % 60} +%Y-%m-%dT%H:%M').strip()
     notes['items'].append(dict(id='from-the-computer', kind='task', text='order plate', done=False, made=notes['items'][-1]['made'] + 1, changed=(now - 600) * 1000, deleted=False, due=due))
     Path('notes.json').write_text(json.dumps(notes)); adb('push', 'notes.json', '/data/local/tmp/notes.json'); sh(f'cat /data/local/tmp/notes.json > {FILE}'); assert not notified('order plate')
