@@ -51,6 +51,9 @@ def home(): sh('input keyevent HOME'); time.sleep(1)
 def run(q):
     home(); tap('app or command'); sh("input text '%s'" % q.replace(' ', '%s')); sh('input keyevent ENTER'); time.sleep(1)
 def notified(t): return t in sh('dumpsys notification --noredact | grep -F "android.title="', ok=False)
+def made(n):
+    """When Android first got the launcher's notification with this number. Changing one leaves that alone, taking it away and putting it back doesn't."""
+    m = re.search(rf'NotificationRecord\([^\n]*pkg={APP} [^\n]* id={n} .*?mCreationTimeMs=(\d+)', sh('dumpsys notification --noredact', ok=False), re.S); return m and m[1]
 def off(): sh('input keyevent SLEEP')
 def on(): sh('input keyevent WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(1)
 def dues():
@@ -80,8 +83,9 @@ def morning():
     at = sh('date -d @$(($(date +%s) + 120)) +%H:%M').strip(); run(f'check {at}'); see('morning check at'); assert not notified(title), 'it came at once'; off()
     wait('the morning check did not come', lambda: notified(title), 150); on()
     sh('cmd statusbar expand-notifications'); see(title); time.sleep(1); shot('morning'); _, x, y = see(title)
-    sh('logcat -b events -c'); sh(f'input swipe {x} {y} 1070 {y} 150')
-    wait('it was not swiped away', lambda: re.search(r'notification_canceled.*local\.clilauncher\|3\|', sh('logcat -b events -d', ok=False)), 20)
+    first = made(3); sh(f'input swipe {x} {y} 1070 {y} 150')
+    try: wait('it was not swiped away and put back', lambda: made(3) not in (None, first), 20)
+    except AssertionError as e: raise AssertionError(f'{first}, then {made(3)}. ' + sh('logcat -b events -d | grep notification_cancel | tail -5', ok=False) + sh(f'dumpsys notification --noredact | grep -A60 "pkg={APP} .* id=3 " | head -70', ok=False) + str(e))
     time.sleep(2); assert notified(title), 'a swipe took it away'; see(title); shot('morning-swiped')
     if not any(t.lower() == 'checked' for t, _, _ in screen()): tap('Expand')
     tap('checked'); wait('it was still there after checked', lambda: not notified(title)); sh('cmd statusbar collapse')
@@ -105,6 +109,8 @@ def computer():
     notes['items'].append(dict(id='from-the-computer', kind='task', text='order plate', done=False, made=notes['items'][-1]['made'] + 1, changed=(now - 600) * 1000, deleted=False, due=due))
     Path('notes.json').write_text(json.dumps(notes)); adb('push', 'notes.json', '/data/local/tmp/notes.json'); sh(f'cat /data/local/tmp/notes.json > {FILE}'); assert not notified('order plate')
     sh(f'cmd jobscheduler run -f {APP} 1'); wait('the hourly check did not find it', lambda: notified('order plate'), 60)
+    # Left locked, the next part finds the lock screen.
+    on()
 
 def told(what, f=lambda d: True, seconds=20):
     """The latest thing the pretend Pebble app was told that fits."""
@@ -149,7 +155,7 @@ def main(apk, pebble):
         name = f.__doc__; start = time.time()
         try: f(*a); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
         # Each part starts from the home screen, so the rest can still be tried.
-        except Exception as e: failed.append(name); shot(f'failed-{len(failed)}'); print(f'[ ] {name}\n    {str(e)[:1500]}', flush=True); sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse', ok=False)
+        except Exception as e: failed.append(name); shot(f'failed-{len(failed)}'); print(f'[ ] {name}\n    {str(e)[:6000]}', flush=True); sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse', ok=False)
         if f is install and failed: break
     if failed: print(sh('logcat -b crash -d | grep -E "FATAL|Process: |Abort message|Fatal signal" | tail -20', ok=False)); print(sh(f'dumpsys jobscheduler {APP} | head -60', ok=False)); print([(f.name, f.stat().st_size) for f in SHOTS.glob('*.png')]); print(sh('logcat -d -t 4000 | grep -E "FATAL|AndroidRuntime|clilauncher" | tail -40', ok=False)); sys.exit(f'{len(failed)} did not work.')
     print('All of it works. Pictures:', *(f'{f.name} {f.stat().st_size // 1024} KB' for f in sorted(SHOTS.glob('*.png'))))
