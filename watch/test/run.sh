@@ -3,9 +3,10 @@
 # Needs pebble-tool and SDK 4.44: uv tool install pebble-tool==5.5.1 && pebble sdk install 4.44
 set -eu
 cd "$(dirname "$0")/.."
-OUT=$(mktemp); trap 'rm -f "$OUT"' EXIT
-gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g test/lines.c src/c/lines.c -o "$OUT"
-"$OUT"
+# Two files, because Linux can still be holding on to a program that has just ended, and then refuses to write over it.
+OUT=$(mktemp); PROGRAM=$(mktemp); trap 'rm -f "$OUT" "$PROGRAM"' EXIT
+gcc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g test/lines.c src/c/lines.c -o "$PROGRAM"
+"$PROGRAM"
 # From nothing, because the build doesn't notice a changed font setting.
 rm -rf build
 pebble build > "$OUT" 2>&1 || { cat "$OUT"; exit 1; }
