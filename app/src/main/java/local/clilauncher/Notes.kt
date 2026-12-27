@@ -14,7 +14,7 @@ import android.os.UserHandle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
-class Note(val key: String, val pkg: String, val user: UserHandle, val title: String, val time: Long, val open: PendingIntent?, val text: String = "", val reply: Notification.Action? = null)
+class Note(val key: String, val pkg: String, val user: UserHandle, val title: String, val time: Long, val open: PendingIntent?, val text: String = "", val reply: Notification.Action? = null, val check: Boolean = false)
 class NoteGroup(val pkg: String, val user: UserHandle, val items: List<Note>)
 
 /** The current notifications, shared between the listener, the home screen and the widget. */
@@ -89,13 +89,15 @@ class NoteListener : NotificationListenerService() {
 
     companion object {
         fun pick(all: List<StatusBarNotification>): List<Note> {
-            val wanted = all.filter { it.isClearable }
+            // The morning check can't be cleared, but it belongs on the home screen too.
+            fun check(n: StatusBarNotification) = n.packageName == BuildConfig.APPLICATION_ID && n.id == Check.ID
+            val wanted = all.filter { it.isClearable || check(it) }
             val grouped = wanted.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }.map { it.groupKey }.toSet()
             // A summary only repeats what its group says, so it is skipped unless it stands alone.
             return wanted.filter { it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 || it.groupKey !in grouped }.map {
                 val x = it.notification.extras
                 val t = (x.getCharSequence(Notification.EXTRA_TITLE) ?: x.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString().trim()
-                Note(it.key, it.packageName, it.user, t, it.postTime, it.notification.contentIntent, (x.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString().trim(), Reply.action(it.notification))
+                Note(it.key, it.packageName, it.user, t, it.postTime, it.notification.contentIntent, (x.getCharSequence(Notification.EXTRA_TEXT) ?: "").toString().trim(), Reply.action(it.notification), check(it))
             }
         }
     }

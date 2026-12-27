@@ -255,6 +255,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         })
         fun mark(i: Item, s: String) = if (i.pinned) "^ $s" else s
         list.addView(a.text("tasks", DIM))
+        if (Check.waiting(a)) list.addView(a.row("morning check", "mark as checked") { Check.mark(a); refresh() })
         if (tasks.isEmpty()) list.addView(a.text(none ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
         tasks.forEach { t ->
             val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate()); val shown = t.due(now.toLocalDate())

@@ -13,7 +13,7 @@ object Backup {
     const val BIGGEST = 1_000_000
     private val lists = listOf("favourites", "hidden", "closedFolders", "frontButtons", "buttons", "tiles", "pages", "quiet", "watchCommands")
     private val maps = listOf("aliases", "folders", "routines", "lists")
-    private val numbers = mapOf("icons" to 0..2, "background" to 0..2, "brightness" to 10..100, "transparency" to 0..100, "sideTransparency" to 0..100)
+    private val numbers = mapOf("icons" to 0..2, "background" to 0..2, "brightness" to 10..100, "transparency" to 0..100, "sideTransparency" to 0..100, "checkAt" to -1..1439)
     private val switches = listOf("byFolder", "gear", "deckSounds", "deckImages", "dueAlerts")
 
     /** A file that has been read and found sound. Nothing is changed until it is [put] in place. */

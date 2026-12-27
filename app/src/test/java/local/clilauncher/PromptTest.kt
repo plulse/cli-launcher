@@ -64,6 +64,8 @@ class PromptTest : Screen() {
     }
 
     @Test fun ringsOnceWhereverThePhoneIs() {
+        // The morning check moves with the clock too, and has its own tests.
+        Check.set(app, -1)
         val nm = app.getSystemService(NotificationManager::class.java); val am = shadowOf(app.getSystemService(AlarmManager::class.java)); fun next() = am.scheduledAlarms.minOfOrNull { it.triggerAtMs }
         fun zone(id: String) { TimeZone.setDefault(TimeZone.getTimeZone(id)); ClockReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED)) }
         zone("Australia/Brisbane"); val due = LocalDateTime.now().plusHours(5).withSecond(0).withNano(0); book.add(false, "toolbox", Due(due, true)); val then = next()!!

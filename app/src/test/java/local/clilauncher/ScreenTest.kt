@@ -79,13 +79,12 @@ class ScreenTest : Screen() {
 
     @Test fun timerSetsAnAlarmAndRings() {
         assertEquals("timer set for 10 min", type("timer 10"))
-        val am = shadowOf(app.getSystemService(AlarmManager::class.java))
-        assertEquals(1, am.scheduledAlarms.size)
+        assertEquals(1, alarms().size)
         assertTrue(texts().any { it.matches(Regex("(10:00|9:\\d\\d)")) })
         TimerReceiver().onReceive(app, Intent())
         val nm = shadowOf(app.getSystemService(android.app.NotificationManager::class.java))
         assertEquals("Timer done", nm.allNotifications.single().extras.getString(Notification.EXTRA_TITLE))
-        assertEquals("timer off", type("timer off")); assertEquals(0, am.scheduledAlarms.size)
+        assertEquals("timer off", type("timer off")); assertEquals(0, alarms().size)
     }
 
     @Test fun drawerListsHidesAndFavourites() {

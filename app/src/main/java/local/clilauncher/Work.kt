@@ -92,6 +92,9 @@ object When {
         val t = now.toLocalDate().atTime(LocalTime.of(hour, min.toIntOrNull() ?: 0))
         return (if (later || !t.isAfter(now)) t.plusDays(1) else t) to rest
     }
+
+    /** A time of day alone, such as 7am or 6:30, in minutes from midnight. */
+    fun minute(q: String): Int? = if (!q[0].isDigit() || span.matches(q.trim())) null else read(q, LocalDate.now().atStartOfDay())?.takeIf { it.second.isEmpty() }?.first?.let { it.hour * 60 + it.minute }
 }
 
 /** Reads an appointment such as "fri 2pm site meeting" or "12 jan 9am-11am audit". Days come before months, as in Australia. */

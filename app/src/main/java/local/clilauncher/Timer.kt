@@ -113,7 +113,7 @@ object Dues {
 
     /** Called when tasks change, when the launcher starts and when the phone's clock or time zone is changed. One missed while the phone was off, or that arrived late from the computer, comes up straight away. */
     fun schedule(c: Context) {
-        Watch.changed(c)
+        Watch.changed(c); Check.schedule(c)
         val s = Store(c); val nm = c.getSystemService(NotificationManager::class.java); val am = c.getSystemService(AlarmManager::class.java)
         if (s.dueSeen == 0L) s.dueSeen = System.currentTimeMillis()
         val l = if (s.dueAlerts) open(c) else emptyList()

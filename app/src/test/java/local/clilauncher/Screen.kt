@@ -81,6 +81,9 @@ abstract class Screen {
     /** Waits for something that is worked out in the background, however busy this computer is. */
     protected fun soon(what: String, ok: () -> Boolean) { val end = System.currentTimeMillis() + 8000; while (!ok()) { assertTrue("$what: ${texts()}", System.currentTimeMillis() < end); settle() } }
     protected fun soon(s: String) = soon("waiting for $s") { s in texts() }
+    /** The alarms that are set, without the one for every morning unless [receiver] asks for it. */
+    protected fun alarms(receiver: String = ""): List<org.robolectric.shadows.ShadowAlarmManager.ScheduledAlarm> = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms.filter { a ->
+        val name = shadowOf(a.operation).savedIntent.component?.className.orEmpty(); if (receiver.isEmpty()) !name.endsWith("CheckReceiver") else name.endsWith(receiver) }
     protected fun note(pkg: String, t: String, at: Long) = Note("$pkg$at", pkg, me, t, at, null)
     protected fun type(s: String): String { prompt.setText(s); prompt.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO); settle(); return a.answer }
     protected fun texts(v: View = a.window.decorView): List<String> = if (!v.isShown) emptyList() else when (v) { is TextView -> listOf(v.text.toString()); is ViewGroup -> (0 until v.childCount).flatMap { texts(v.getChildAt(it)) }; else -> emptyList() }

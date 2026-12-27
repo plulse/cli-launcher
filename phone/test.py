@@ -73,6 +73,20 @@ def reminder():
     tap('done'); wait('it was still there after done', lambda: not notified('tea')); sh('cmd statusbar collapse')
     run('done'); see('[x] tea'); shot('done')
 
+def morning():
+    """the morning check comes back when it is swiped away, and stays until it is checked"""
+    title = 'Check your tasks'; run('task grease rollers today')
+    # Set for the next whole minute that is far enough away to type it.
+    at = sh('date -d @$(($(date +%s) + 120)) +%H:%M').strip(); run(f'check {at}'); see('morning check at'); assert not notified(title), 'it came at once'; off()
+    wait('the morning check did not come', lambda: notified(title), 150); on()
+    sh('cmd statusbar expand-notifications'); see(title); time.sleep(1); shot('morning'); _, x, y = see(title)
+    sh('logcat -b events -c'); sh(f'input swipe {x} {y} 1070 {y} 150')
+    wait('it was not swiped away', lambda: re.search(r'notification_canceled.*local\.clilauncher\|3\|', sh('logcat -b events -d', ok=False)), 20)
+    time.sleep(2); assert notified(title), 'a swipe took it away'; see(title); shot('morning-swiped')
+    if not any(t.lower() == 'checked' for t, _, _ in screen()): tap('Expand')
+    tap('checked'); wait('it was still there after checked', lambda: not notified(title)); sh('cmd statusbar collapse')
+    run('check 7am')
+
 def zone():
     """a due time follows the time zone"""
     sh('cmd alarm set-timezone Australia/Brisbane'); run('task toolbox tomorrow 2pm'); before = wait('no alarm', dues)[0]
@@ -131,7 +145,7 @@ def crash():
 
 def main(apk, pebble):
     failed = []
-    for f, *a in [(install, apk), (reminder,), (zone,), (file,), (computer,), (watch, pebble), (restart,), (crash,)]:
+    for f, *a in [(install, apk), (reminder,), (morning,), (zone,), (file,), (computer,), (watch, pebble), (restart,), (crash,)]:
         name = f.__doc__; start = time.time()
         try: f(*a); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
         # Each part starts from the home screen, so the rest can still be tried.

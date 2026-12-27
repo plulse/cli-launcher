@@ -167,6 +167,7 @@ open class MainActivity : Activity() {
         if (floating) { reload(first = true); return }
         Timer.schedule(this); Reminders.schedule(this); Dues.schedule(this); Sync.hourly(this)
         say { it.addView(text("Loading apps...", DIM)) }
+        if (b == null) toTasks(intent)
         reload(first = true)
     }
 
@@ -194,6 +195,7 @@ open class MainActivity : Activity() {
         gears.start()
         main.removeCallbacks(tick); tick.run()
         showNotes()
+        if (sides.open === notesSide) notesSide.refresh()
         resumed = true; if (pages.page == "anki") anki.back()
         Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (page == "notes file") notesFile(); if (page == "watch") watch(); fresh?.invoke() }; Sync.retry(this); Sync.home(this); Watch.changed(this)
         if (setupShowing) setup()
@@ -210,7 +212,7 @@ open class MainActivity : Activity() {
     }
 
     /** The home button was pressed while already home. */
-    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (floating) { setIntent(i); stopReply(); prompt.setText(""); say {}; begin(i); return }; if (i.hasCategory(Intent.CATEGORY_HOME)) { stopReply(); prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); if (floating) { setIntent(i); stopReply(); prompt.setText(""); say {}; begin(i); return }; toTasks(i); if (i.hasCategory(Intent.CATEGORY_HOME)) { stopReply(); prompt.setText(""); sides.show(null); showDrawer(false); hideKeyboard(); home.scrollTo(0, 0) } }
 
     private fun back() { if (floating) { if (replying != null) stopReply() else finish(); return }; if (sides.open != null) { if (sides.open !== widgetSide || !widgetSide.back()) sides.show(null); return }; if (drawerOpen) { prompt.setText(""); showDrawer(false) } else if (up != null && replying == null && prompt.text.isEmpty()) up?.invoke() else { stopReply(); prompt.setText("") }; hideKeyboard() }
 
@@ -565,6 +567,8 @@ open class MainActivity : Activity() {
         next = q
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); finish()
     }
+    /** The morning check was tapped. */
+    private fun toTasks(i: Intent) { if (i.action == TASKS) next = "tasks" }
     /** Runs what the floating prompt left for the home screen. It is kept in memory, because other apps can open the home screen too. */
     private fun passOn() { val q = next ?: return; if (!loaded) return; next = null; main.post { if (!isDestroyed) run(q) } }
 
@@ -599,7 +603,7 @@ open class MainActivity : Activity() {
         if (floating) { goHome("options $page".trim()); return }
         when (page) {
             "look" -> look(); "home" -> homeOptions(); "panel" -> choosePages(); "buttons" -> buttonOptions(); "front" -> chooseWhich(frontSlots); "tiles" -> chooseWhich(tileSlots)
-            "apps" -> beyond(); "menus" -> menus(); "watch" -> watch(); "notes" -> notesFile(); "backup" -> backupPanel(); "routines" -> routines(); "lists" -> lists(); "licences" -> licences()
+            "apps" -> beyond(); "menus" -> menus(); "watch" -> watch(); "notes" -> notesFile(); "check" -> morning(); "backup" -> backupPanel(); "routines" -> routines(); "lists" -> lists(); "licences" -> licences()
             else -> {
                 say {
                     it.addView(text("options, version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}", DIM))
@@ -672,7 +676,18 @@ open class MainActivity : Activity() {
         it.addView(row("notes file", store.syncName.ifEmpty { "off" }) { notesFile() })
         it.addView(row("settings backup", "save or restore") { backupPanel() })
         it.addView(row("tasks due", if (store.dueAlerts) "notify on this phone" else "no notification") { alertDues(!store.dueAlerts); saving() })
+        it.addView(row("morning check", Check.words(store.checkAt)) { morning() })
     }
+
+    /** When to ask each day for the task list to be looked through. */
+    private fun morning(): Unit = sheet("morning check", "notes + backup", { saving() }) { o ->
+        o.addView(text("a notification every day to check the task list. It stays until you mark it as checked", DIM))
+        fun pick(l: List<Int>) = choices(*l.map { m -> Triple(Check.words(m), store.checkAt == m) { checkAt(m); morning() } }.toTypedArray())
+        val usual = listOf(300, 330, 360, 390, 420, 450, 480, -1); usual.chunked(4).forEach { o.addView(pick(it)) }
+        o.addView(row("another time", if (store.checkAt in usual) "type check 6:45" else Check.words(store.checkAt)) { fill("check ") })
+        if (Check.waiting(this)) o.addView(row("[ ] the list is checked", "tap when done") { Check.mark(this); morning() })
+    }
+    private fun checkAt(minute: Int) { Check.set(this, minute); if (minute >= 0) askToNotify() }
 
     /** What came due while it was off stays quiet. */
     private fun alertDues(on: Boolean) { if (on) store.dueSeen = System.currentTimeMillis(); store.dueAlerts = on; Reminders.schedule(this); Dues.schedule(this); if (on) askToNotify() }
@@ -701,7 +716,7 @@ open class MainActivity : Activity() {
 
     private fun favouritesHelp() = tell("To add: long press an app in the drawer, or type fav <app>.\nTo move or remove: long press it in favourites, or type unfav <app>.")
 
-    private fun openSide(s: Side) { if (floating) { goHome(if (s === notesSide) "tasks" else "widgets"); return }; showDrawer(false); if (showing != null) say {}; sides.show(s) }
+    private fun openSide(s: Side) { if (floating) { goHome(if (s === notesSide) "tasks" else "widgets"); return }; showDrawer(false); if (showing != null) say {}; if (sides.open === s) s.refresh(); sides.show(s) }
 
     private fun timers() = say { o ->
         o.addView(choices(*listOf(1, 5, 10, 15, 30).map { m -> Triple("$m", false) { setTimer(m.toDouble()) } }.toTypedArray(), Triple("off", false) { run("timer off") }))
@@ -821,9 +836,8 @@ open class MainActivity : Activity() {
             }.apply { setOnLongClickListener { NoteFeed.dismiss(n.items); true } }
             // The row still opens the app. The button beside it answers from here.
             val asks = n.items.filter { it.reply != null }
-            notes.addView(if (asks.isEmpty()) line() else LinearLayout(this).apply {
-                addView(line(), LinearLayout.LayoutParams(0, WRAP, 1f)); addView(button("reply") { chooseReply(name, asks) }.apply { setTextColor(DIM) })
-            }); if (desk) deskNotes.addView(line())
+            val key = if (n.items.any { it.check }) button("checked") { Check.mark(this) } else if (asks.isNotEmpty()) button("reply") { chooseReply(name, asks) } else null
+            notes.addView(if (key == null) line() else LinearLayout(this).apply { addView(line(), LinearLayout.LayoutParams(0, WRAP, 1f)); addView(key.apply { setTextColor(DIM) }) }); if (desk) deskNotes.addView(line())
         }
         g.take(5).forEachIndexed { i, n -> show(n, i < 3) }
         if (g.size > 5) notes.addView(text("and ${g.size - 5} more", DIM))
@@ -1169,6 +1183,8 @@ open class MainActivity : Activity() {
             is Cmd.Dict -> if (!start(Intent(Intent.ACTION_SEARCH).setComponent(ComponentName("local.clidictionary", "local.clidictionary.Main")).putExtra(SearchManager.QUERY, c.words).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), quiet = true))
                 say { it.addView(text("CLI Dictionary is not on this phone.", WARN)); it.addView(row("where to get it", "opens the browser") { start(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/plulse/cli-dictionary/releases"))) }) }
             is Cmd.Done -> doneTasks(c.which)
+            Cmd.Checked -> { Check.mark(this); tell("task list checked") }
+            is Cmd.Check -> { checkAt(c.minute); if (c.minute < 0) tell("No morning check any more.") else tell("morning check at ${Check.words(c.minute)} each day") }
             is Cmd.Streaks -> streaks(c.words)
             Cmd.Review -> review()
             is Cmd.Quiet -> if (c.app.isEmpty()) quietApps() else quiet(c.app, c.on)
@@ -1382,6 +1398,7 @@ open class MainActivity : Activity() {
     private fun askHome(i: Intent) { try { startActivityForResult(i, 3) } catch (e: Exception) { start(Intent(Settings.ACTION_HOME_SETTINGS)) } }
 
     companion object {
+        const val TASKS = "tasks"
         private const val NEW_FILE = 7
         private const val SAVE_SETTINGS = 9
         private const val READ_SETTINGS = 10
@@ -1419,6 +1436,8 @@ open class MainActivity : Activity() {
             task <text> 5 times a week   on any days
             search <words>       notes and tasks
             done, done week      what you ticked
+            checked              marks the list as checked today
+            check 7am, check off when to ask for that
             week                 weekly review: done, overdue, next
             streak, streak gym   how many in a row
             list <word> = <task>, <task>

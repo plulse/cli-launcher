@@ -175,6 +175,7 @@ class CoverActivity : Activity() {
             is Cmd.Agenda -> unlocked { agenda(c.tomorrow) }
             Cmd.Tasks -> unlocked { tasks() }
             Cmd.Reminders -> unlocked { instead("reminders") { o -> Reminders.coming(this).ifEmpty { o.addView(text("none")); emptyList() }.forEach { r -> o.addView(row(r.at.format(DateTimeFormatter.ofPattern("EEE HH:mm")).lowercase() + " " + r.what, indent = 0) {}) } } }
+            Cmd.Checked -> { Check.mark(this); say("task list checked") }
             is Cmd.Open -> unlocked { app(c.query) }
             else -> say("$q does not work on the front screen.")
         }
@@ -194,6 +195,7 @@ class CoverActivity : Activity() {
         val book = Notebook(store); val l = book.tasks
         if (l.isEmpty()) o.addView(text("nothing to do"))
         val today = LocalDate.now()
+        if (Check.waiting(this)) o.addView(row("morning check", "mark as checked", indent = 0) { Check.mark(this); tasks() })
         l.sortedBy { it.ticked(today) }.forEach { t -> o.addView(row((if (t.ticked(today)) "[x] " else "[ ] ") + t.short(today), indent = 0) { val next = book.tick(t.id); if (next == null) tasks() else tasks("done, $next") }) }
     }
 

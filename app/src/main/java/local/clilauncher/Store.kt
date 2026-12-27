@@ -99,6 +99,11 @@ class Store(c: Context) {
     var dueAlerts get() = p.getBoolean("dueAlerts", true); set(v) = p.edit().putBoolean("dueAlerts", v).apply()
     var dueSeen get() = p.getLong("dueSeen", 0); set(v) = p.edit().putLong("dueSeen", v).apply()
     var dueRung get() = list("dueRung").toSet(); set(v) = save("dueRung", v)
+    /** When the notification to check the task list comes each day, in minutes from midnight, or -1 for never. */
+    var checkAt get() = p.getInt("checkAt", 7 * 60).coerceIn(-1, 1439); set(v) = p.edit().putInt("checkAt", v).apply()
+    /** The last day the list was checked for, and the last day that rang. */
+    var checked get() = p.getString("checked", "")!!; set(v) = p.edit().putString("checked", v).apply()
+    var checkRung get() = p.getString("checkRung", "")!!; set(v) = p.edit().putString("checkRung", v).apply()
     /** Mistakes from before this are not shown in the log. */
     var logFrom get() = p.getLong("logFrom", 0); set(v) = p.edit().putLong("logFrom", v).apply()
     var gear get() = p.getBoolean("gear", true); set(v) = p.edit().putBoolean("gear", v).apply()

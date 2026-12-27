@@ -145,6 +145,10 @@ sealed interface Cmd {
     data class DeleteList(val word: String) : Cmd
     /** Like [RunRoutine], only the screen makes this. */
     data class RunList(val word: String) : Cmd
+    /** The task list has been looked through. */
+    data object Checked : Cmd
+    /** When to ask for that each day, in minutes from midnight, or -1 for never. */
+    data class Check(val minute: Int) : Cmd
     data class Log(val clear: Boolean) : Cmd
     data class Hide(val app: String) : Cmd
     data class Sum(val answer: String?) : Cmd
@@ -161,6 +165,7 @@ sealed interface Cmd {
         const val ALARM = "alarm 6:30, or alarm 6pm"
         const val ROUTINE = "routine <word> = <command>, <command>. Use ; between them if one has a comma in it"
         const val LIST = "list <word> = <task>, <task>. Use ; between them if one has a comma in it"
+        const val CHECK = "check 7am, check 6:30, or check off"
         val DONE = listOf("today", "yesterday", "week", "last week", "month")
         const val EVENT = "event fri 2pm <what>, event 12 jan 9am-11am <what>, or event tomorrow <what> for the whole day"
         const val REMIND = "remind 3pm <what>, remind tomorrow 9am <what>, or remind 20m <what>"
@@ -171,7 +176,7 @@ sealed interface Cmd {
             "panel" to listOf("panel", "home panel", "anki"), "buttons" to listOf("buttons", "button"), "front" to listOf("front", "front screen"), "tiles" to listOf("tiles", "tile"),
             "apps" to listOf("apps", "other apps", "assistant", "wallpaper", "screen saver"), "menus" to listOf("menus", "menu", "share"),
             "watch" to listOf("watch", "pebble"),
-            "notes" to listOf("notes", "notes file", "notes + backup"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"),
+            "notes" to listOf("notes", "notes file", "notes + backup"), "check" to listOf("check", "morning check"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"),
             "licences" to listOf("licences", "licenses", "licence", "license"))
 
         /** Reads "<word> = <one>, <two>", or gives back null. */
@@ -206,6 +211,8 @@ sealed interface Cmd {
                 "week" -> return Review
                 "quiet", "loud" -> return Quiet("", word == "quiet")
                 "log" -> return Log(false)
+                "checked" -> return Checked
+                "check" -> return Options("check")
                 "event" -> return Usage(EVENT)
                 "widgets" -> return Widgets
                 "button", "front" -> return Key(0, "", word == "front")
@@ -266,6 +273,8 @@ sealed interface Cmd {
                 "streak" -> return Streaks(rest)
                 "quiet", "loud" -> return Quiet(rest, word == "quiet")
                 "done" -> return rest.lowercase().removePrefix("this ").let { if (it in DONE) Done(it) else Usage("done, then " + DONE.joinToString(", ")) }
+                // Anything else after check may be an app.
+                "check" -> { if (rest.lowercase() == "off") return Check(-1); if (rest[0].isDigit()) return When.minute(rest)?.let { Check(it) } ?: Usage(CHECK) }
                 "log" -> if (rest.lowercase() == "clear") return Log(true)
                 "button", "front", "tile" -> {
                     val most = if (word == "button") 3 else 4
