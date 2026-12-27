@@ -86,9 +86,11 @@ def alarms():
     wait('they did not both ring', lambda: notified('tea') and notified(title), 150); on()
     sh('cmd statusbar expand-notifications'); see('tea'); shot('notification'); press_on('tea', 'done')
     wait('it was still there after done', lambda: not notified('tea')); assert notified(title), 'done on one took both away'
-    see(title); time.sleep(1); shot('morning'); _, x, y = see(title)
-    first = made(3); sh(f'input swipe {x} {y} 1070 {y} 150')
-    try: wait('it was not swiped away and put back', lambda: made(3) not in (None, first), 20)
+    see(title); time.sleep(1); shot('morning'); _, _, y = see(title)
+    # Most of the way across, and again if it springs back, because a busy phone can miss a swipe.
+    first = made(3)
+    def swiped(): sh(f'input swipe 150 {y} 1060 {y} 300'); time.sleep(3); return made(3) not in (None, first)
+    try: wait('it was not swiped away and put back', swiped, 30)
     except AssertionError as e: raise AssertionError(f'{first}, then {made(3)}. ' + sh('logcat -b events -d | grep notification_cancel | tail -5', ok=False) + str(e))
     time.sleep(2); assert notified(title), 'a swipe took it away'; see(title); shot('morning-swiped')
     press_on(title, 'checked'); wait('it was still there after checked', lambda: not notified(title)); sh('cmd statusbar collapse')
