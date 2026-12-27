@@ -50,6 +50,11 @@ def shot(name):
 def home(): sh('input keyevent HOME'); time.sleep(1)
 def run(q):
     home(); tap('app or command'); sh("input text '%s'" % q.replace(' ', '%s')); sh('input keyevent ENTER'); time.sleep(1)
+def ask(q, answer):
+    """Types a command and waits for its answer. A phone that is still busy can miss the typing, so it is typed once more, and what was there instead is printed."""
+    run(q)
+    if not any(answer in t for t, _, _ in screen()):
+        print(f'    typed again: {q}. On the screen: {[t for t, _, _ in screen()]}', flush=True); shot('typed-again'); run(q); see(answer)
 def notified(t): return t in sh('dumpsys notification --noredact | grep -F "android.title="', ok=False)
 def made(n):
     """When Android first got the launcher's notification with this number. Changing one leaves that alone, taking it away and putting it back doesn't."""
@@ -127,7 +132,7 @@ def told(what, f=lambda d: True, seconds=20):
 def press(what, extras=''): sh('logcat -c'); sh(f'am broadcast -n local.pretendpebble/.Hand -a {what} {extras}')
 def watch(pebble):
     """CLI Watch gets tasks and ticks them through another app"""
-    adb('install', '-r', pebble); run('task weld gate today'); run('task plan job tomorrow 9am')
+    adb('install', '-r', pebble); ask('task weld gate today', 'task added: weld gate'); ask('task plan job tomorrow 9am', 'task added: plan job')
     sh('logcat -c'); run('options watch'); tap('turn on'); see('on, with'); shot('watch'); told('pin', lambda d: d['title'] == 'plan job')
     press('open'); told('answer', lambda d: d['is'] == 'true'); lines = told('message', lambda d: 'weld gate' in d['data'].get('8', ''))['data']['8'].split('\n')
     task = next(l.split('\t') for l in lines if 'weld gate' in l); assert task[0] == 'T' and task[2] == '', lines
