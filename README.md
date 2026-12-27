@@ -24,7 +24,7 @@ Android won't install a lower build number over a higher one, or an APK signed w
 
 To restore from the backup: `git clone cli-launcher-history.bundle cli-launcher`, then put the two signing files in it.
 
-Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testFullDebugUnitTest` saves pictures to `app/build/shots`. GitHub runs them on every push, and also uses the app on a virtual phone (`phone/test.py`).
+Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need no phone: `gradle testFullDebugUnitTest` saves pictures to `app/build/shots`. GitHub runs them on every push, and also uses the app on a virtual phone (`phone/test.py`), with a pretend Pebble app (`phone/pebble`) for CLI Watch.
 
 ## CLI Watch
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk>
+"""Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk>
 It covers what the other tests can't, because it needs a real Android: alarms with the screen off, the
-hourly check of the notes file, a restart, the clock's time zone and what is left after a crash.
+hourly check of the notes file, a restart, the clock's time zone, CLI Watch through another app and what is left after a crash.
 Pictures go to phone/shots. Everything on the phone is made up."""
 import json, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -92,6 +92,28 @@ def computer():
     Path('notes.json').write_text(json.dumps(notes)); adb('push', 'notes.json', '/data/local/tmp/notes.json'); sh(f'cat /data/local/tmp/notes.json > {FILE}'); assert not notified('order plate')
     sh(f'cmd jobscheduler run -f {APP} 1'); wait('the hourly check did not find it', lambda: notified('order plate'), 60)
 
+def told(what, f=lambda d: True, seconds=20):
+    """The latest thing the pretend Pebble app was told that fits."""
+    def look():
+        l = [json.loads(m) for m in re.findall(r'PretendPebble: (\{.*\})', sh('logcat -d -s PretendPebble:I', ok=False))]
+        return next((d for d in reversed(l) if d['what'] == what and f(d)), None)
+    try: return wait(f'the pretend Pebble app has no {what} like that', look, seconds)
+    except AssertionError as e: raise AssertionError(f'{e} Its log: ' + sh('logcat -d -s PretendPebble:I | tail -5', ok=False))
+def press(what, extras=''): sh('logcat -c'); sh(f'am broadcast -n local.pretendpebble/.Hand -a {what} {extras}')
+def watch(pebble):
+    """CLI Watch gets tasks and ticks them through another app"""
+    adb('install', '-r', pebble); run('task weld gate today'); run('task plan job tomorrow 9am')
+    sh('logcat -c'); run('options watch'); tap('turn on'); see('on, with'); shot('watch'); told('pin', lambda d: d['title'] == 'plan job')
+    press('open'); told('answer', lambda d: d['is'] == 'true'); lines = told('message', lambda d: 'weld gate' in d['data'].get('8', ''))['data']['8'].split('\n')
+    task = next(l.split('\t') for l in lines if 'weld gate' in l); assert task[0] == 'T' and task[2] == '', lines
+    # With the screen off, as it is in a pocket.
+    off(); press('send', f'--ei 1 2 --es 3 {task[1]} --ei 4 1'); told('answer', lambda d: 'Ack' in d['is'])
+    told('message', lambda d: re.search(r'T\t\w+\td\t\t?weld gate', d['data'].get('8', '')))
+    press('send', '--ei 1 3 --ei 5 10'); told('message', lambda d: int(d['data'].get('6', 0)) > time.time() + 500); press('send', '--ei 1 3 --ei 5 0'); told('message', lambda d: d['data'].get('6') == '0')
+    press('send', "--ei 1 4 --es 7 'wifi off'"); told('answer', lambda d: 'Nack' in d['is'])
+    on(); press('close'); run('done'); see('[x] weld gate')
+    run('options watch'); sh('logcat -c'); tap('turn off'); told('unpin'); see('turn on')
+
 def restart():
     """everything is still there after a restart"""
     adb('reboot'); time.sleep(5); adb('wait-for-device'); wait('it did not start again', lambda: sh('getprop sys.boot_completed', ok=False).strip() == '1', 240)
@@ -107,15 +129,15 @@ def crash():
     sh('input keyevent HOME', ok=False); see('app or command', 90)
     run('log'); see('stopped: '); shot('log')
 
-def main(apk):
+def main(apk, pebble):
     failed = []
-    for f in [lambda: install(apk), reminder, zone, file, computer, restart, crash]:
-        name = f.__doc__ or install.__doc__; start = time.time()
-        try: f(); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
+    for f, *a in [(install, apk), (reminder,), (zone,), (file,), (computer,), (watch, pebble), (restart,), (crash,)]:
+        name = f.__doc__; start = time.time()
+        try: f(*a); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
         # Each part starts from the home screen, so the rest can still be tried.
         except Exception as e: failed.append(name); shot(f'failed-{len(failed)}'); print(f'[ ] {name}\n    {str(e)[:1500]}', flush=True); sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse', ok=False)
-        if f.__doc__ is None and failed: break
+        if f is install and failed: break
     if failed: print(sh('logcat -b crash -d | grep -E "FATAL|Process: |Abort message|Fatal signal" | tail -20', ok=False)); print(sh(f'dumpsys jobscheduler {APP} | head -60', ok=False)); print([(f.name, f.stat().st_size) for f in SHOTS.glob('*.png')]); print(sh('logcat -d -t 4000 | grep -E "FATAL|AndroidRuntime|clilauncher" | tail -40', ok=False)); sys.exit(f'{len(failed)} did not work.')
     print('All of it works. Pictures:', *(f'{f.name} {f.stat().st_size // 1024} KB' for f in sorted(SHOTS.glob('*.png'))))
 
-if __name__ == '__main__': main(sys.argv[1])
+if __name__ == '__main__': main(*sys.argv[1:])

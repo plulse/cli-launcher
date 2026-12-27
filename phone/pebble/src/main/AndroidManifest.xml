@@ -1,0 +1,8 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Pretend Pebble">
+        <service android:name=".Sender" android:exported="true">
+            <intent-filter><action android:name="io.rebble.pebblekit2.SEND_DATA_TO_WATCH" /></intent-filter>
+        </service>
+        <receiver android:name=".Hand" android:exported="true" />
+    </application>
+</manifest>
