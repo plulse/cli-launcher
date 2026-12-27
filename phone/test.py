@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk>
+"""Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk> [only these parts, such as: alarms watch]
 It covers what the other tests can't, because it needs a real Android: alarms with the screen off, the
 hourly check of the notes file, a restart, the clock's time zone, CLI Watch through another app and what is left after a crash.
 Pictures go to phone/shots. Everything on the phone is made up."""
@@ -66,30 +66,33 @@ def install(apk):
     sh('settings put global auto_time_zone 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed; settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
     home(); see('app or command'); assert APP in sh('dumpsys activity activities | grep -m1 -i resumedactivity'); shot('home')
 
-def reminder():
-    """a reminder is a task, and rings with the screen off"""
-    run('remind 1m tea'); see(': tea'); assert dues(), sh('dumpsys alarm | grep -B1 -A3 DueReceiver'); off()
-    # Rounded up to a whole minute, so 1m can take almost two.
-    wait('the reminder did not ring', lambda: notified('tea'), 150); on()
-    sh('cmd statusbar expand-notifications'); see('due now'); shot('notification')
-    if not any(t.lower() == 'done' for t, _, _ in screen()): tap('Expand')
-    tap('done'); wait('it was still there after done', lambda: not notified('tea')); sh('cmd statusbar collapse')
-    run('done'); see('[x] tea'); shot('done')
+def press_on(title, key):
+    """Presses a button of a notification, which may have to be opened first."""
+    for _ in range(4):
+        l = screen(); k = next((n for n in l if n[0].lower() == key), None)
+        if k: sh(f'input tap {k[1]} {k[2]}'); time.sleep(1); return
+        t = next((n for n in l if title in n[0]), None); e = [n for n in l if n[0] == 'Expand']
+        if t and e: _, x, y = min(e, key=lambda n: abs(n[2] - t[2])); sh(f'input tap {x} {y}')
+        time.sleep(1)
+    raise AssertionError(f'{title} has no {key}. On the screen: {[t for t, _, _ in screen()]}')
 
-def morning():
-    """the morning check comes back when it is swiped away, and stays until it is checked"""
-    title = 'Check your tasks'; run('task grease rollers today')
-    # Set for the next whole minute that is far enough away to type it.
-    at = sh('date -d @$(($(date +%s) + 120)) +%H:%M').strip(); run(f'check {at}'); see('morning check at'); assert not notified(title), 'it came at once'; off()
-    wait('the morning check did not come', lambda: notified(title), 150); on()
-    sh('cmd statusbar expand-notifications'); see(title); time.sleep(1); shot('morning'); _, x, y = see(title)
+def alarms():
+    """a task and the morning check ring with the screen off, and the check comes back after a swipe until it is checked"""
+    title = 'Check your tasks'
+    # Both for the same minute, the first with time left to type them, so there is only one wait.
+    at = sh('date -d @$(($(date +%s) + 105)) +%H:%M').strip()
+    run(f'check {at}'); see('morning check at'); assert not notified(title), 'it came at once'
+    run(f'remind {at} tea'); see(': tea'); assert dues(), sh('dumpsys alarm | grep -B1 -A3 DueReceiver'); off()
+    wait('they did not both ring', lambda: notified('tea') and notified(title), 150); on()
+    sh('cmd statusbar expand-notifications'); see('tea'); shot('notification'); press_on('tea', 'done')
+    wait('it was still there after done', lambda: not notified('tea')); assert notified(title), 'done on one took both away'
+    see(title); time.sleep(1); shot('morning'); _, x, y = see(title)
     first = made(3); sh(f'input swipe {x} {y} 1070 {y} 150')
     try: wait('it was not swiped away and put back', lambda: made(3) not in (None, first), 20)
-    except AssertionError as e: raise AssertionError(f'{first}, then {made(3)}. ' + sh('logcat -b events -d | grep notification_cancel | tail -5', ok=False) + sh(f'dumpsys notification --noredact | grep -A60 "pkg={APP} .* id=3 " | head -70', ok=False) + str(e))
+    except AssertionError as e: raise AssertionError(f'{first}, then {made(3)}. ' + sh('logcat -b events -d | grep notification_cancel | tail -5', ok=False) + str(e))
     time.sleep(2); assert notified(title), 'a swipe took it away'; see(title); shot('morning-swiped')
-    if not any(t.lower() == 'checked' for t, _, _ in screen()): tap('Expand')
-    tap('checked'); wait('it was still there after checked', lambda: not notified(title)); sh('cmd statusbar collapse')
-    run('check 7am')
+    press_on(title, 'checked'); wait('it was still there after checked', lambda: not notified(title)); sh('cmd statusbar collapse')
+    run('check 7am'); run('done'); see('[x] tea'); shot('done')
 
 def zone():
     """a due time follows the time zone"""
@@ -100,7 +103,7 @@ def zone():
 def file():
     """the notes are kept in a file"""
     run('options notes'); tap('new file'); see('save'); shot('picker'); tap('save'); see('saved, checked', 60); shot('saved')
-    assert {i['text'] for i in json.loads(sh(f'cat {FILE}'))['items']} >= {'tea', 'toolbox'}, sh(f'cat {FILE}')
+    assert {i['text'] for i in json.loads(sh(f'cat {FILE}'))['items']} >= {'toolbox'} | ({'tea'} if alarms in PARTS else set()), sh(f'cat {FILE}')
 
 def computer():
     """a change from the computer rings without opening the launcher"""
@@ -149,15 +152,26 @@ def crash():
     sh('input keyevent HOME', ok=False); see('app or command', 90)
     run('log'); see('stopped: '); shot('log')
 
-def main(apk, pebble):
+PARTS = [install, alarms, zone, file, computer, watch, restart, crash]
+# What some of them use from an earlier one.
+NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
+
+def choose(names):
+    known = {f.__name__: f for f in PARTS}; wrong = [n for n in names if n not in known]
+    if wrong: sys.exit(f'There is no part {", ".join(wrong)}. There are: {", ".join(known)}')
+    wanted = {install} | {g for n in names for g in [known[n], *NEEDS.get(known[n], [])]}
+    PARTS[:] = [f for f in PARTS if f in wanted]; print('Only', *(f.__name__ for f in PARTS))
+
+def main(apk, pebble, *names):
     failed = []
-    for f, *a in [(install, apk), (reminder,), (morning,), (zone,), (file,), (computer,), (watch, pebble), (restart,), (crash,)]:
-        name = f.__doc__; start = time.time()
+    if names: choose(names)
+    for f in PARTS:
+        a = {install: [apk], watch: [pebble]}.get(f, []); name = f.__doc__; start = time.time()
         try: f(*a); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
         # Each part starts from the home screen, so the rest can still be tried.
         except Exception as e: failed.append(name); shot(f'failed-{len(failed)}'); print(f'[ ] {name}\n    {str(e)[:6000]}', flush=True); sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse', ok=False)
         if f is install and failed: break
     if failed: print(sh('logcat -b crash -d | grep -E "FATAL|Process: |Abort message|Fatal signal" | tail -20', ok=False)); print(sh(f'dumpsys jobscheduler {APP} | head -60', ok=False)); print([(f.name, f.stat().st_size) for f in SHOTS.glob('*.png')]); print(sh('logcat -d -t 4000 | grep -E "FATAL|AndroidRuntime|clilauncher" | tail -40', ok=False)); sys.exit(f'{len(failed)} did not work.')
-    print('All of it works. Pictures:', *(f'{f.name} {f.stat().st_size // 1024} KB' for f in sorted(SHOTS.glob('*.png'))))
+    print('All of it works.' if not names else 'Those parts work.', 'Pictures:', *(f'{f.name} {f.stat().st_size // 1024} KB' for f in sorted(SHOTS.glob('*.png'))))
 
 if __name__ == '__main__': main(*sys.argv[1:])
