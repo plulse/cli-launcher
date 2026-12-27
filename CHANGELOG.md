@@ -1,3 +1,6 @@
+## 1.18.0 (build 27), 2026-12-27
+Tasks can have a target for each week or month, such as: task gym, 5 times a week. Tick it on any days: it shows 3/5 this week, starts again each Monday, and streak counts the weeks that reached it. CLI Watch, for the Pebble Time 2, shows today's tasks to tick, the timer and six commands you choose, and puts tasks with a time on the timeline: open cli-watch-0.1.0.pbw below with the Pebble app, then turn it on under options > watch. dict <word> looks a word up in CLI Dictionary. Licences are under options. A very long sum no longer closes the app.
+
 ## 1.17.0 (build 26), 2026-12-26
 Steel by the metre, such as 310ub40.4 6m or 100x50x3 rhs 6m x4. tap and bolt give the tapping drill, spanner and hole for metric, UNC and UNF threads, such as tap m12 or tap 1/2 unc. streak shows how long you have kept up a repeating task, and week looks back at the last seven days and ahead to the next. quiet <app> folds that app's notifications into one line, and loud <app> brings them back. Text shared to CLI task gets its due time from the words. A fraction such as 3/4" in shared text is no longer read as 4 inches.
 
