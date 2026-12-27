@@ -50,6 +50,11 @@ def shot(name):
 def home(): sh('input keyevent HOME'); time.sleep(1)
 def run(q):
     home(); tap('app or command'); sh("input text '%s'" % q.replace(' ', '%s')); sh('input keyevent ENTER'); time.sleep(1)
+def ask(q, answer):
+    """Types a command and waits for its answer. A phone that is still busy can miss the typing, so it is typed once more, and what was there instead is printed."""
+    run(q)
+    if not any(answer in t for t, _, _ in screen()):
+        print(f'    typed again: {q}. On the screen: {[t for t, _, _ in screen()]}', flush=True); shot('typed-again'); run(q); see(answer)
 def notified(t): return t in sh('dumpsys notification --noredact | grep -F "android.title="', ok=False)
 def made(n):
     """When Android first got the launcher's notification with this number. Changing one leaves that alone, taking it away and putting it back doesn't."""
@@ -108,12 +113,21 @@ def file():
     assert {i['text'] for i in json.loads(sh(f'cat {FILE}'))['items']} >= {'toolbox'} | ({'tea'} if alarms in PARTS else set()), sh(f'cat {FILE}')
 
 def computer():
-    """a change from the computer rings without opening the launcher"""
-    notes = json.loads(sh(f'cat {FILE}')); sh('am start -a android.settings.SETTINGS'); off()
+    """a change from the computer rings with the screen off"""
+    # From the home screen, because leaving another app can crash the virtual phone.
+    notes = json.loads(sh(f'cat {FILE}')); home(); off()
     now = int(sh('date +%s')); due = sh(f'date -d @{now - now % 60} +%Y-%m-%dT%H:%M').strip()
     notes['items'].append(dict(id='from-the-computer', kind='task', text='order plate', done=False, made=notes['items'][-1]['made'] + 1, changed=(now - 600) * 1000, deleted=False, due=due))
     Path('notes.json').write_text(json.dumps(notes)); adb('push', 'notes.json', '/data/local/tmp/notes.json'); sh(f'cat /data/local/tmp/notes.json > {FILE}'); assert not notified('order plate')
-    sh(f'cmd jobscheduler run -f {APP} 1'); wait('the hourly check did not find it', lambda: notified('order plate'), 60)
+    # Asked again every few seconds, because a check can meet the launcher in the middle of reading the older file.
+    said = []
+    def found():
+        said.append(sh(f'cmd jobscheduler run -f {APP} 1', ok=False).strip()); end = time.time() + 10
+        while time.time() < end:
+            if notified('order plate'): return True
+            time.sleep(1)
+    try: wait('the hourly check did not find it', found, 60)
+    except AssertionError as e: raise AssertionError(f'{e} The checks: {said}. In the file: {"order plate" in sh(f"cat {FILE}")}')
     # Left locked, the next part finds the lock screen.
     on()
 
@@ -127,7 +141,7 @@ def told(what, f=lambda d: True, seconds=20):
 def press(what, extras=''): sh('logcat -c'); sh(f'am broadcast -n local.pretendpebble/.Hand -a {what} {extras}')
 def watch(pebble):
     """CLI Watch gets tasks and ticks them through another app"""
-    adb('install', '-r', pebble); run('task weld gate today'); run('task plan job tomorrow 9am')
+    adb('install', '-r', pebble); ask('task weld gate today', 'task added: weld gate'); ask('task plan job tomorrow 9am', 'task added: plan job')
     sh('logcat -c'); run('options watch'); tap('turn on'); see('on, with'); shot('watch'); told('pin', lambda d: d['title'] == 'plan job')
     press('open'); told('answer', lambda d: d['is'] == 'true'); lines = told('message', lambda d: 'weld gate' in d['data'].get('8', ''))['data']['8'].split('\n')
     task = next(l.split('\t') for l in lines if 'weld gate' in l); assert task[0] == 'T' and task[2] == '', lines
