@@ -129,6 +129,9 @@ sealed interface Cmd {
     data class RunRoutine(val word: String) : Cmd
     data class Event(val what: String) : Cmd
     data class Search(val words: String) : Cmd
+    data class Dict(val words: String) : Cmd
+    /** What one of the lines on the watch runs. */
+    data class Watch(val number: Int, val command: String) : Cmd
     /** [which] is one of [DONE]. */
     data class Done(val which: String) : Cmd
     /** Empty for every repeating task. */
@@ -153,6 +156,7 @@ sealed interface Cmd {
         const val PLATE = "weight 2400x1200x6, then steel, stainless or alu, and a quantity if you like. For a section: weight 310ub40.4 6m, or 200pfc, 100x50x3 rhs, 48.3x3.2 chs, 75x75x6 ea or 100x10 flat"
         const val TAP = "tap m12, tap m12x1.5, tap 1/2 unc or tap 10-32. M3 to M36, #4 to 1 1/2 in"
         const val BOLT = "bolt m12 or bolt 1/2. M3 to M36, 1/4 to 1 1/2 in"
+        const val WATCH = 6
         const val CLEAR = "transparency 0 to 100, or transparency sidebars 0 to 100"
         const val ALARM = "alarm 6:30, or alarm 6pm"
         const val ROUTINE = "routine <word> = <command>, <command>. Use ; between them if one has a comma in it"
@@ -166,6 +170,7 @@ sealed interface Cmd {
             "look" to listOf("look", "background", "picture", "transparency", "icons", "app icons"), "home" to listOf("home", "home screen", "bluetooth", "favourites"),
             "panel" to listOf("panel", "home panel", "anki"), "buttons" to listOf("buttons", "button"), "front" to listOf("front", "front screen"), "tiles" to listOf("tiles", "tile"),
             "apps" to listOf("apps", "other apps", "assistant", "wallpaper", "screen saver"), "menus" to listOf("menus", "menu", "share"),
+            "watch" to listOf("watch", "pebble"),
             "notes" to listOf("notes", "notes file", "notes + backup"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"),
             "licences" to listOf("licences", "licenses", "licence", "license"))
 
@@ -252,6 +257,12 @@ sealed interface Cmd {
                     return if (' ' in rest) Usage(LIST) else ShowList(rest.lowercase())
                 }
                 "search" -> return Search(rest)
+                "dict" -> return Dict(rest)
+                // On its own, watch still finds apps, such as YouTube.
+                "watch" -> rest.substringBefore(' ').toIntOrNull()?.let { n ->
+                    val what = rest.substringAfter(' ', "").trim().lowercase()
+                    return if (n !in 1..WATCH || what.isEmpty()) Usage("watch 1 to $WATCH, then a command") else Watch(n, what)
+                }
                 "streak" -> return Streaks(rest)
                 "quiet", "loud" -> return Quiet(rest, word == "quiet")
                 "done" -> return rest.lowercase().removePrefix("this ").let { if (it in DONE) Done(it) else Usage("done, then " + DONE.joinToString(", ")) }

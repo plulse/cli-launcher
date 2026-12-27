@@ -40,8 +40,8 @@ object Agenda {
 
     /** Tasks for a day. Today also has the ones that should have been done already. */
     fun due(c: Context, tomorrow: Boolean): List<Item> {
-        val day = LocalDate.now().plusDays(if (tomorrow) 1 else 0)
-        return Notebook(Store(c)).tasks.filter { t -> !t.done && t.due?.at?.toLocalDate()?.let { if (tomorrow) it == day else !it.isAfter(day) } == true }.sortedBy { it.due!!.at }
+        val today = LocalDate.now(); val day = today.plusDays(if (tomorrow) 1 else 0)
+        return Notebook(Store(c)).tasks.filter { t -> !t.done && t.due(today)?.at?.toLocalDate()?.let { if (tomorrow) it == day else !it.isAfter(day) } == true }.sortedBy { it.due(today)!!.at }
     }
 
     class Event(val time: String, val title: String, val uri: Uri)
@@ -72,4 +72,14 @@ object Agenda {
 object Front {
     val choices = listOf("prev", "play", "next", "torch", "timer 5", "timer 10", "timer 30", "today", "tomorrow", "tasks", "reminders", "clear")
     fun works(c: Cmd) = c is Cmd.Media || c is Cmd.Torch || c is Cmd.Timer || c is Cmd.TimerOff || c is Cmd.Agenda || c is Cmd.Tasks || c is Cmd.Reminders || c is Cmd.Clear || c is Cmd.Open
+}
+
+object Lists {
+    /** Adds a list's tasks, apart from those that are open already. Gives back their ids and what to say. */
+    fun add(s: Store, word: String): Pair<List<String>, String> {
+        val now = LocalDateTime.now(); val book = Notebook(s); val open = book.tasks.filter { !it.ticked(now.toLocalDate()) }.map { it.text.lowercase() }
+        val all = s.lists[word].orEmpty().lines().map { Plan.split(it, now) }; val new = all.filter { it.text.lowercase() !in open }
+        val ids = if (new.isEmpty()) emptyList() else book.add(false, new)
+        return ids to "$word: " + (if (new.size == 1) "1 task added" else "${new.size} tasks added") + if (new.size < all.size) ", ${all.size - new.size} already there" else ""
+    }
 }

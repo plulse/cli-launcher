@@ -205,7 +205,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
 
     private fun setDue(id: String) {
         val s = box.text.toString().trim(); val now = LocalDateTime.now()
-        val p = if (s.isEmpty() || s.lowercase() == "none") null else Plan.typed(s, now) ?: run { box.setText(""); box.hint = "try fri 2pm, every fri or none"; return }
+        val p = if (s.isEmpty() || s.lowercase() == "none") null else Plan.typed(s, now) ?: run { box.setText(""); box.hint = "try fri 2pm, every fri, 3 times a week or none"; return }
         if (p?.due != null && p.repeat == null) book.due(id, p.due) else book.plan(id, p?.due, p?.repeat)
         stop(); refresh(); if (p?.due?.timed == true && store.dueAlerts) a.askToNotify()
     }
@@ -257,11 +257,11 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         list.addView(a.text("tasks", DIM))
         if (tasks.isEmpty()) list.addView(a.text(none ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
         tasks.forEach { t ->
-            val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate())
-            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + Plan("", due, t.repeat).words(now).let { if (ticked) "next " + it.removePrefix("due ") else it }, ForegroundColorSpan(if (due.late(now)) WARN else DIM), 0)
+            val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate()); val shown = t.due(now.toLocalDate())
+            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + (t.reached(now.toLocalDate())?.let { r -> r + if (t.slot != null || !ticked && !shown!!.at.toLocalDate().isAfter(now.toLocalDate())) ", " + shown!!.words(now) else "" } ?: Plan("", due, t.repeat).words(now).let { if (ticked) "next " + it.removePrefix("due ") else it }), ForegroundColorSpan(if (shown!!.late(now)) WARN else DIM), 0)
             list.addView(line(mark(t, if (ticked) "[x] " else "[ ] "), words, if (ticked) DIM else FG, {
                 stop(); val next = book.tick(t.id)
-                undo = next?.let { "done, next " + it.words(now).removePrefix("due ") to { book.restore(listOf(t)); undo = null; refresh() } }
+                undo = next?.let { "done, $it" to { book.restore(listOf(t)); undo = null; refresh() } }
                 refresh()
             }, { edit(t) }) { remove("deleted task", listOf(t)) })
         }
@@ -271,7 +271,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         notes.forEach { n -> list.addView(line(mark(n, "${every.indexOf(n) + 1}. "), n.text, FG, { edit(n) }, null) { remove("deleted note", listOf(n)) }) }
 
         val e = editing
-        box.hint = if (dating) (if (all.any { it.id == e && it.repeat != null }) "move just this one, or none" else "fri 2pm, every fri, or none") else if (e != null) "change it" else if (asNote) "new note" else "new task"
+        box.hint = if (dating) (if (all.any { it.id == e && it.repeat != null }) "move just this one, or none" else "fri 2pm, every fri, 3 times a week") else if (e != null) "change it" else if (asNote) "new note" else "new task"
         val keys = if (e != null) listOf(a.button("save") { add() }, a.button("cancel") { stop(); refresh() })
             else listOf(a.button("task", !asNote) { asNote = false; refresh() }, a.button("note", asNote) { asNote = true; refresh() }, a.button("add") { add() })
         fun fill(to: LinearLayout, l: List<TextView>) = l.forEach { to.addView(it.apply { if (!isSelected) background = LayerDrawable(arrayOf(pressable(), a.outline())) }, LayoutParams(0, a.dp(44), 1f).apply { if (to.childCount > 0) marginStart = a.dp(6) }) }

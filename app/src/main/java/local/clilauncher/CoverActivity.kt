@@ -187,14 +187,14 @@ class CoverActivity : Activity() {
         if (l == null) { say("The calendar could not be read."); return }
         val due = Agenda.due(this, tomorrow)
         instead(word) { o -> if (l.isEmpty() && due.isEmpty()) o.addView(text("nothing on")); l.forEach { e -> o.addView(row(e.time + " " + e.title, indent = 0) { open("calendar", Intent(Intent.ACTION_VIEW, e.uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }) }
-            due.forEach { t -> o.addView(row("[ ] " + t.text, indent = 0) { if (t.resting(LocalDate.now())) say("That one is already done today.") else { Notebook(store).tick(t.id); agenda(tomorrow) } }) } }
+            due.forEach { t -> o.addView(row("[ ] " + t.short(LocalDate.now()), indent = 0) { if (t.resting(LocalDate.now())) say("That one is already done today.") else { Notebook(store).tick(t.id); agenda(tomorrow) } }) } }
     }
 
     private fun tasks(title: String = "tasks"): Unit = instead(title) { o ->
         val book = Notebook(store); val l = book.tasks
         if (l.isEmpty()) o.addView(text("nothing to do"))
         val today = LocalDate.now()
-        l.sortedBy { it.ticked(today) }.forEach { t -> o.addView(row((if (t.ticked(today)) "[x] " else "[ ] ") + t.text, indent = 0) { val next = book.tick(t.id); if (next == null) tasks() else tasks("done, next " + next.words(LocalDateTime.now()).removePrefix("due ")) }) }
+        l.sortedBy { it.ticked(today) }.forEach { t -> o.addView(row((if (t.ticked(today)) "[x] " else "[ ] ") + t.short(today), indent = 0) { val next = book.tick(t.id); if (next == null) tasks() else tasks("done, $next") }) }
     }
 
     /** Finding an app by name means reading the whole list, so it is done off the main thread. */

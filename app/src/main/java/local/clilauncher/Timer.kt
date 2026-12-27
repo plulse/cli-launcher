@@ -26,6 +26,7 @@ object Timer {
         c.getSystemService(NotificationManager::class.java).cancel(1)
         schedule(c)
         CoverWidget.update(c)
+        Watch.changed(c)
     }
 
     /** Also called when the launcher starts, because a restart clears alarms. */
@@ -98,7 +99,7 @@ object Dues {
     fun press(c: Context, i: Intent) {
         val id = i.data?.schemeSpecificPart ?: return; val book = Notebook(Store(c))
         if (book.tasks.any { it.id == id && !it.done && it.due.toString() == i.getStringExtra("due") }) {
-            if (i.action == DONE) book.tick(id) else book.due(id, Due(LocalDateTime.now().plusHours(1).truncatedTo(ChronoUnit.MINUTES), true))
+            if (i.action == DONE) { if (book.tasks.none { it.id == id && it.resting(LocalDate.now()) }) book.tick(id) } else book.due(id, Due(LocalDateTime.now().plusHours(1).truncatedTo(ChronoUnit.MINUTES), true))
         }
         c.getSystemService(NotificationManager::class.java).cancel(id, ID); Sync.watch?.invoke()
     }
@@ -112,6 +113,7 @@ object Dues {
 
     /** Called when tasks change, when the launcher starts and when the phone's clock or time zone is changed. One missed while the phone was off, or that arrived late from the computer, comes up straight away. */
     fun schedule(c: Context) {
+        Watch.changed(c)
         val s = Store(c); val nm = c.getSystemService(NotificationManager::class.java); val am = c.getSystemService(AlarmManager::class.java)
         if (s.dueSeen == 0L) s.dueSeen = System.currentTimeMillis()
         val l = if (s.dueAlerts) open(c) else emptyList()

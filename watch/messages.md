@@ -38,7 +38,7 @@ A message the launcher can't use is refused (nack). The watch keeps nothing to s
 
 `LINES` is one text of at most 4000 bytes. Lines end with a line feed and fields are parted by tabs, so neither may be inside a field: put a space there. Nothing is cut in the middle of a letter. Commands come first, then tasks, then `M`. If it would be too long, tasks are left out from the end and counted in `M`.
 
-- `T`, id, marks, when, words: a task. The marks are `d` when ticked and `l` when late, or empty. When is ready to show, such as `14:00` or `yesterday`, at most 20 bytes, or empty. Words are at most 120 bytes.
+- `T`, id, marks, when, words: a task. The marks are `d` when ticked and `l` when late, or empty. When is ready to show, such as `14:00`, `yesterday` or `3/5` for how far a task is with its target, at most 20 bytes, or empty. Words are at most 120 bytes.
 - `C`, command: one the owner chose, at most 30 bytes. At most 8.
 - `M`, number: how many open tasks are not in the list. Left out when there are none.
 

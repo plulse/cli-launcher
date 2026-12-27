@@ -27,6 +27,22 @@ class RepeatTest : Screen() {
         assertEquals("due today 15:00, every week", Plan.split("a every fri 3pm", now).words(now)); listOf("wed mon", "mon mon", "mon", "mon  wed", "mon tue wed thu fri sat sun", "mon,wed").forEach { assertNull(it, Repeat.read(it)) }; assertEquals("every mon wed", Repeat.read("mon wed")!!.words); assertEquals("every 2 years", Repeat(24, "month", 1).words); assertNull(Plan.typed("every thing", now)); assertEquals("1 week", Plan.typed("fri 2pm every week", now)!!.repeat.toString())
     }
 
+    @Test fun timesAWeek() {
+        fun s(p: Plan?) = p?.let { "${it.text}|${it.due ?: ""}|${it.repeat?.words ?: ""}" }
+        mapOf("gym, 5 times a week" to "gym|2026-12-27|5 times a week", "gym 5x a week" to "gym|2026-12-27|5 times a week", "gym 5x/week" to "gym|2026-12-27|5 times a week", "Gym with a target of 5 times in a week" to "Gym|2026-12-27|5 times a week", "gym five days per week" to "gym|2026-12-27|5 times a week",
+            "gym 5 times every week" to "gym|2026-12-27|5 times a week", "call home twice a month" to "call home|2026-12-31|2 times a month", "sauna once a week" to "sauna|2026-12-27|once a week").forEach { (q, a) -> assertEquals(q, a, s(Plan.split(q, now))) }
+        listOf("gym 8 times a week", "gym 0 times a week", "run 32 times a month", "pay 5 a week", "3 times a week", "gym 5 times", "look 5 times a day").forEach { assertEquals("$it||", s(Plan.split(it, now))) }
+        assertEquals("|2026-12-27|3 times a week", s(Plan.typed("3 times a week", now))); assertEquals("a message from someone else isn't a target", "we train twice a week||", s(Plan.shared("we train twice a week", now)))
+    }
+
+    /** Turning one that repeats into a target and back, with a time for just the next one between. */
+    @Test fun targetKeepsOnlyItsOwn() {
+        val today = LocalDate.now(); book.add(false, listOf(Plan.split("gym every day", LocalDateTime.now()))); val id = book.tasks.single().id; book.tick(id)
+        val p = Plan.typed("3 times a week", LocalDateTime.now())!!; book.plan(id, p.due, p.repeat); assertEquals("ticks stay", "1/3 this week", book.tasks.single().reached(today)); assertTrue(book.tasks.single().ticked(today))
+        val at = Due(today.plusDays(1).atTime(6, 0), true); book.due(id, at); assertEquals(at, book.tasks.single().due(today)); assertEquals(3, book.tasks.single().repeat!!.target)
+        book.plan(id, Due(today.atStartOfDay(), false), Repeat(1, "day")); assertTrue("target" !in book.tasks.single().extra); book.plan(id, null, null); assertEquals("""{"finished":["$today"]}""", book.tasks.single().extra)
+    }
+
     @Test fun tickingMovesItOn() {
         val today = LocalDate.now(); assertTrue(type("task sweep #shop every day").endsWith("task added: sweep #shop, due today, every day")); type("tasks"); shot("repeat")
         tap("[ ] sweep #shop\n    due today, every day"); assertEquals(today.plusDays(1).toString(), book.tasks.single().due.toString()); assertTrue("not ticked", !book.tasks.single().done); assertTrue("${texts()}", "done, next tomorrow" in texts()); shot("repeat-done")

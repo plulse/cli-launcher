@@ -42,6 +42,7 @@ The launcher reads and writes these from 1.13.0.
 |---|---|---|
 | `due` | tasks | `"2027-01-05"` for a day, or `"2027-01-05T14:00"` with a time. It is local time, with no time zone, so 2pm stays 2pm. |
 | `repeat` | tasks | `"1 day"`, `"2 week"`, `"1 month 31"`, `"weekday"` or, from 1.15.0, `"mon wed fri"`: how often it comes round. From 1.14.0, see below. |
+| `target` | tasks | A whole number: how many times in each week or month a repeating task is to be done, on any days. From 1.18.0, see below. |
 | `slot` | tasks | Written like `due`: when a repeating task was meant to be, if just this one was moved. From 1.14.0, see below. |
 | `last` | tasks | A list: the day a repeating task was last ticked, its `due` before that, and its `slot` if it had one. From 1.14.1, see below. |
 | `finished` | tasks | A list of the days it was ticked, such as `["2027-01-05"]`, oldest first. From 1.15.0, see below. |
@@ -63,9 +64,22 @@ A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:
 
 `repeats.json` has examples of the next time, and `ticks.json` of ticking: the details before, and after.
 
+**Targets.** With `target`, such as `5`, a task is done that many times in a week, Monday to Sunday, or in a calendar month. Any days will do, and each day counts once.
+
+- `repeat` is `"1 week"` with a target of 1 to 7, or `"1 month 31"` with 1 to 31. `due` is the last day of the week or month it is set in, without a time. So an app that doesn't know targets shows a task that repeats every Sunday or at the end of the month, ticks it without ever setting `done`, and writes the days down.
+- A target counts as missing when `repeat` is anything else, or when `slot`, or `due` without one, has a time or isn't the last day of a week or month. That is what an older app leaves when it changes how the task repeats. Changing how it repeats, or taking `due` away, takes `target` away.
+- **Progress** is the number of different days in this week or month that count as done, up to today, shown as `3/5 this week` or `2/4 this month`. It can go past the target. A new week or month starts at 0. Nothing is written when that happens, and nothing is ever overdue.
+- **Ticking** is as for any repeating task, but `due` becomes the last day of the next week or month, counted from today. An older app can move it further on, and that changes nothing here.
+- **Show it as ticked** on a day it was ticked, and for the rest of the week or month once the target is reached. `due` and `last` play no part in that.
+- Ticking it again on a day it was ticked takes that day out of `finished`, every time it is there. `due` and `slot` come back from `last` if the day in it is today. Otherwise `due` becomes the last day of this week or month. `last` is taken away. When the target is reached but today isn't ticked, ticking adds today.
+- **When it is due**, for lists such as today, is worked out and not read from `due`: the first day that can't be skipped any more if the target is to be reached. With 3 of 5 done, that is Saturday. Today is no longer free once it is ticked. When the target is reached, or too few days are left to reach it, it is that day in the next week or month.
+- **Moving just this one** works as above, and then `due` is when it is due, until it is ticked.
+
+`targets.json` has examples: `said` is the progress, `due` when it is due, and `words` and `weeks` the streak. A case with `target` as `false` is one where the target counts as missing. `ticks.json` has examples of ticking.
+
 **Done.** `finished` is a record of what was done, for lists such as "this week".
 
-- Ticking a task adds today to the end, by the clock of the device. This goes for all tasks, repeating or not. The same day can be there twice, when a repeating task catches up and is then ticked again. Keep the latest 100.
+- Ticking a task adds today to the end, by the clock of the device. This goes for all tasks, repeating or not. The same day can be there twice, when a repeating task catches up and is then ticked again. Keep the latest 100, or 400 with a target.
 - Unticking takes the last day away again. For a repeating task, only if that is today. When the list is empty, take the detail away.
 - Nothing else changes it.
 - **Clearing away ticked tasks** makes each one deleted, with `was` as its old `text` and `finished` as it was, and no other details. Deleting a single task keeps neither, ticked or not.
@@ -80,6 +94,7 @@ A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:
 - The streak is the number of filled stretches in a row up to now. The one that today is in breaks nothing while it is still open. `best` is the longest there has been.
 - With 100 days in `finished` and a streak that reaches the first of them, it says `100 or more in a row`, since older days are not kept.
 - The answer is `4 in a row, best 9`, or `not ticked yet`. Under it are the last five weeks, Monday to Sunday: `x` for a day it was ticked, `-` for a day it fell on whose stretch passed empty, though not before the first tick, `o` for the one still to do, if `due` is not after today, and `.` for the rest.
+- **With a target** the streak counts the weeks or months in a row that reached it. This one counts once it has, and breaks nothing before that. The answer is `4 weeks in a row, best 9, 3/5 this week`, with `1 week` or `1 month` for one, or `not ticked yet`. The five weeks have only `x` and `.`, and with a weekly target each line ends with two spaces and how far that week got, such as `  3/5`. With exactly 100 days in `finished`, or 400 or more, the oldest may be gone. So if the streak reaches the first week or month in it, or the one after, it says `14 weeks or more in a row`.
 - Words are looked for as in `search`, among tasks that are not ticked for good. One with exactly those words wins. With several, list them. `streak` alone lists every repeating task.
 
 `streaks.json` has examples: `words` is the answer and `weeks` the five lines.
@@ -87,7 +102,7 @@ A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:
 **Weekly review.** `week` shows three lists: `done in the last 7 days`, `overdue` and `due in the next 7 days`. Both sevens count today. An empty list says `nothing`.
 
 - Done has each text once, in the order they were first done in those days, then by `made`, and `, 4 times` if it was more than one day. It includes tasks cleared away as done.
-- Overdue and due have open tasks, soonest first. A repeating one shows once, on its next date, also when it was ticked today.
+- Overdue and due have open tasks, soonest first. A repeating one shows once, on its next date, also when it was ticked today. One with a target goes by the day worked out under Targets.
 
 `week.json` has examples.
 

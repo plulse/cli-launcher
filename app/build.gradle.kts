@@ -59,6 +59,8 @@ dependencies {
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("androidx.window:window-java:1.5.1") // tells us about the fold
     implementation("androidx.core:core:1.17.0")
+    implementation("io.rebble.pebblekit2:client:1.2.0") // a Pebble watch, through the Pebble app on the phone
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2") // PebbleKit runs on the main thread, and leaves this out
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.18.1")
 }

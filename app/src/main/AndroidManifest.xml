@@ -12,6 +12,7 @@
     <uses-feature android:name="android.software.live_wallpaper" android:required="false" />
     <queries>
         <package android:name="com.ichi2.anki" />
+        <package android:name="local.clidictionary" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -208,6 +209,13 @@
             </intent-filter>
         </receiver>
         <service android:name=".NotesJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <!-- The Pebble app connects to this when CLI Watch is opened. It answers only the Pebble app the user chose, under options > watch. -->
+        <service android:name=".WatchService" android:exported="true">
+            <intent-filter>
+                <action android:name="io.rebble.pebblekit2.RECEIVE_DATA_FROM_WATCH" />
+            </intent-filter>
+        </service>
 
         <!-- Shizuku connects through this. Only the system and Shizuku hold that permission. -->
         <provider

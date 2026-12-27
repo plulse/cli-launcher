@@ -7,7 +7,7 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.File
 
-class Cli : Application() { override fun onCreate() { super.onCreate(); Faults.watch(this) } }
+class Cli : Application() { override fun onCreate() { super.onCreate(); Faults.watch(this); Watch.begin(this) } }
 
 /** What went wrong, for the log command. It is kept on the phone and goes nowhere by itself. */
 object Faults {

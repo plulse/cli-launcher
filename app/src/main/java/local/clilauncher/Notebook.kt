@@ -18,14 +18,33 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
     /** When a task is due, as written in the file, or null. */
     val due: Due? get() = (more.opt("due") as? String)?.let { Due.read(it) }
     /** How often it comes round. It needs a day to count from. */
-    val repeat: Repeat? get() = if (note || due == null) null else (more.opt("repeat") as? String)?.let { Repeat.read(it) }
+    val repeat: Repeat? get() = if (note || due == null) null else (more.opt("repeat") as? String)?.let { Repeat.read(it) }?.let { r -> goal(r) ?: r }
+    /** The same with its target, if it has one that fits. Changing how it repeats in an app that doesn't know targets leaves one behind that doesn't. */
+    private fun goal(r: Repeat): Repeat? {
+        val t = Repeat.target(more.opt("target") as? Int ?: return null, r.unit); val end = slot ?: due!!
+        return t?.takeIf { "$t" == "$r" && !end.timed && t.end(end.at.toLocalDate()) == end.at.toLocalDate() }
+    }
     /** When a repeating one was meant to be, if just this one was moved. */
     val slot: Due? get() = (more.opt("slot") as? String)?.let { Due.read(it) }
     /** For a repeating one: the day it was last ticked, when it was due then, and its slot if it had one. */
     val last: List<Due>? get() = (more.opt("last") as? JSONArray)?.let { a -> (0 until a.length()).map { (a.opt(it) as? String)?.let(Due::read) ?: return null } }?.takeIf { it.size in 2..3 && !it[0].timed }
     /** A repeating one that was ticked today stays ticked until tomorrow, unless it has caught up only as far as today. */
-    fun resting(today: LocalDate) = repeat != null && last?.get(0)?.at?.toLocalDate() == today && due!!.at.toLocalDate() > today
-    fun ticked(today: LocalDate) = done || resting(today)
+    fun resting(today: LocalDate) = if (repeat.let { it != null && it.target > 0 }) today in days else repeat != null && last?.get(0)?.at?.toLocalDate() == today && due!!.at.toLocalDate() > today
+    /** Also ticked for the rest of the week or month once its target is reached. */
+    fun ticked(today: LocalDate) = done || resting(today) || progress(today)?.let { (n, of) -> n >= of } == true
+    /** With a target: on how many days of this week or month it was ticked, and the target. */
+    fun progress(today: LocalDate): Pair<Int, Int>? = repeat?.takeIf { it.target > 0 }?.let { r -> days.distinct().count { it <= today && it >= r.first(today) } to r.target }
+    /** Such as 3/5 this week. */
+    fun reached(today: LocalDate) = progress(today)?.let { (n, of) -> "$n/$of this ${repeat!!.unit}" }
+    /** For a short list: its words, and how far it is with a target. */
+    fun short(today: LocalDate) = text + (progress(today)?.let { (n, of) -> " $n/$of" } ?: "")
+    /** When it is due, as shown on [today]. With a target that is the first day that can't be skipped any more, or in the next week or month once it is reached or out of reach, unless this one was given a time of its own. */
+    fun due(today: LocalDate): Due? {
+        val (n, of) = progress(today) ?: return due; if (slot != null) return due
+        val r = repeat!!; val from = if (today in days) today.plusDays(1) else today; val end = r.end(today)
+        val day = end.minusDays(of - n - 1L).takeIf { n < of && it >= from } ?: r.end(end.plusDays(1)).minusDays(of - 1L)
+        return Due(day.atStartOfDay(), false)
+    }
     /** The days it was ticked, oldest first. */
     private val finished: List<LocalDate> get() = (more.opt("finished") as? JSONArray)?.let { a -> (0 until a.length()).map { i -> (a.opt(i) as? String)?.let(Due::read)?.takeIf { !it.timed }?.at?.toLocalDate() ?: return emptyList() } } ?: emptyList()
     /** The same, with what an app that doesn't write them down leaves to go by. */
@@ -33,7 +52,7 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
         val known = listOfNotNull(if (repeat != null) last?.get(0)?.at?.toLocalDate() else null, if (done && l.isEmpty()) Instant.ofEpochMilli(changed).atZone(ZoneId.systemDefault()).toLocalDate() else null)
         (l + known.filter { it !in l }.distinct()).sorted()
     }
-    fun finished(day: LocalDate) = with("finished", JSONArray((finished + day).takeLast(MOST).map { it.toString() }))
+    fun finished(day: LocalDate) = with("finished", JSONArray((finished + day).takeLast(if (repeat.let { it != null && it.target > 0 }) MANY else MOST).map { it.toString() }))
     /** Takes back the latest, or only if it was on [day]. */
     fun unfinished(day: LocalDate? = null) = finished.let { l -> if (l.isEmpty() || day != null && l.last() != day) this else with("finished", if (l.size == 1) null else JSONArray(l.dropLast(1).map { it.toString() })) }
     /** Its words, also after it was cleared away as done. */
@@ -49,7 +68,11 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
         return copy(extra = if (o.length() == 0) "" else JSONObject().apply { o.keys().asSequence().sorted().forEach { put(it, o.get(it)) } }.toString())
     }
 
-    companion object { const val MOST = 100 }
+    companion object {
+        const val MOST = 100
+        /** With a target, 100 days can be as little as 14 weeks. */
+        const val MANY = 400
+    }
 }
 
 /** A day, or a day and a time, wherever the phone happens to be. */
@@ -108,7 +131,7 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
         plans.forEach { l = l + fresh(l, note, Task(false, it.text)).timed(it.due, it.repeat, null) }
         save(l); return l.drop(was.size).map { it.id }
     }
-    private fun Item.timed(due: Due?, repeat: Repeat?, slot: Due?) = with("due", due?.toString()).with("repeat", repeat?.toString()).with("slot", slot?.toString()).with("last", null)
+    private fun Item.timed(due: Due?, repeat: Repeat?, slot: Due?) = with("due", due?.toString()).with("repeat", repeat?.toString()).with("target", repeat?.target?.takeIf { it > 0 }).with("slot", slot?.toString()).with("last", null)
     fun plan(id: String, due: Due?, repeat: Repeat?) = change(setOf(id)) { it.timed(due, repeat, null) }
     /** Moves when it is due. If it repeats, only this one moves. */
     fun due(id: String, d: Due) = change(setOf(id)) { i -> val r = i.repeat; val meant = i.slot ?: i.due; if (r == null) i.with("due", d.toString()) else i.timed(d, r, meant.takeIf { it != d }) }
@@ -124,15 +147,16 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
         change(new.keys) { it.with("place", new.getValue(it.id)) }
     }
     fun edit(id: String, text: String) = change(setOf(id)) { it.copy(text = text, gone = false) }
-    /** One that repeats isn't ticked but moves on to its next time, which is given back. It stays one item, so two devices can't make two of the next. Ticking it again the same day puts it back. */
-    fun tick(id: String, at: LocalDateTime = LocalDateTime.now()): Due? {
-        var next: Due? = null
-        change(setOf(id)) { i -> val r = i.repeat; val was = i.last
+    /** One that repeats isn't ticked but moves on to its next time. That is given back in words, or how far it is with its target. It stays one item, so two devices can't make two of the next. Ticking it again the same day puts it back. */
+    fun tick(id: String, at: LocalDateTime = LocalDateTime.now()): String? {
+        val today = at.toLocalDate(); var said: String? = null
+        change(setOf(id)) { i -> val r = i.repeat; val was = i.last?.takeIf { it[0].at.toLocalDate() == today }
             if (i.done) i.copy(done = false).unfinished()
-            else if (r == null) i.copy(done = true).finished(at.toLocalDate())
-            else if (i.resting(at.toLocalDate())) i.timed(was!![1], r, was.getOrNull(2)).unfinished(at.toLocalDate())
-            else { next = r.next(i.due!!, i.slot, at); i.timed(next, r, null).finished(at.toLocalDate()).with("last", JSONArray(listOfNotNull(at.toLocalDate(), i.due, i.slot).map { it.toString() })) } }
-        return next
+            else if (r == null) i.copy(done = true).finished(today)
+            else if (i.resting(today)) (if (was == null) i.timed(Due(r.end(today).atStartOfDay(), false), r, null) else i.timed(was[1], r, was.getOrNull(2))).let { o -> generateSequence(o.unfinished(today)) { it.unfinished(today) }.first { r.target == 0 || it.unfinished(today) == it } }
+            else { val next = r.next(i.due!!, i.slot, at); i.timed(next, r, null).finished(today).with("last", JSONArray(listOfNotNull(today, i.due, i.slot).map { it.toString() }))
+                .also { said = it.reached(today) ?: ("next " + next.words(at).removePrefix("due ")) } } }
+        return said
     }
     /** The words and details go too: only the fact that it was deleted is kept. */
     fun delete(ids: Collection<String>) = change(ids.toSet()) { it.copy(text = "", done = false, gone = true, extra = "") }

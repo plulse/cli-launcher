@@ -3,21 +3,27 @@ package local.clilauncher
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-/** How often a task comes round: every [n] days, weeks or months, Monday to Friday, or on the days that [unit] names, such as "mon wed fri". [day] is the day of the month, so that the 31st comes back after February. */
-data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
+/** How often a task comes round: every [n] days, weeks or months, Monday to Friday, or on the days that [unit] names, such as "mon wed fri". [day] is the day of the month, so that the 31st comes back after February.
+ * With a [target] it is done that many times in each week or month, on any days. */
+data class Repeat(val n: Int, val unit: String, val day: Int = 0, val target: Int = 0) {
     override fun toString() = if (on != null) unit else if (unit == "month") "$n month $day" else "$n $unit"
     /** The days of the week it keeps to, where 0 is Monday, or null for any. */
     private val on: List<Int>? get() = if (unit == "weekday") listOf(0, 1, 2, 3, 4) else unit.split(' ').map { WEEK.indexOf(it) }.takeIf { -1 !in it }
     private fun fits(t: LocalDateTime) = on?.contains(t.dayOfWeek.value - 1) != false
 
-    val words get() = if (unit == "month" && n % 12 == 0) each(n / 12, "year") else each(n, unit)
+    val words get() = if (target > 0) (if (target == 1) "once" else "$target times") + " a $unit" else if (unit == "month" && n % 12 == 0) each(n / 12, "year") else each(n, unit)
     private fun each(n: Int, u: String) = if (n == 1) "every $u" else "every $n ${u}s"
+
+    /** The first and last day of the week or month that a target's [d] is in. */
+    fun first(d: LocalDate): LocalDate = if (unit == "month") d.withDayOfMonth(1) else d.minusDays(d.dayOfWeek.value - 1L)
+    fun end(d: LocalDate): LocalDate = if (unit == "month") d.withDayOfMonth(d.lengthOfMonth()) else first(d).plusDays(6)
 
     /**
      * When it is due again after being done. [slot] is when it was meant to be, if this one was moved: the rest keep to that.
      * Ones that were missed are passed over.
      */
     fun next(due: Due, slot: Due?, now: LocalDateTime): Due {
+        if (target > 0) return Due(end(end(now.toLocalDate()).plusDays(1)).atStartOfDay(), false)
         val from = slot ?: due; val after = maxOf(from.at, due.at)
         return generateSequence(1L) { it + 1 }.map { from.copy(at = step(from.at, it)) }.first { it.at > after && !it.late(now) && fits(it.at) }
     }
@@ -42,6 +48,16 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
         /** Two to six days of the week, in order. */
         private fun named(s: String): Repeat? { val l = s.split(' ').map { WEEK.indexOf(it) }; return Repeat(1, s).takeIf { l.size in 2..6 && l.first() >= 0 && l.zipWithNext().all { (a, b) -> a < b } } }
         fun read(s: String): Repeat? = FORM.matchEntire(s)?.groupValues?.let { g -> if (g[6].isNotEmpty()) Repeat(1, "weekday") else if (g[4].isNotEmpty()) Repeat(g[3].toInt(), "month", g[5].toInt()) else Repeat(g[1].toInt(), g[2]) } ?: named(s)
+
+        /** So many times in each week or month, or null if that can't be. */
+        fun target(times: Int, unit: String): Repeat? = when (unit) { "week" -> Repeat(1, unit, 0, times).takeIf { times in 1..7 }; "month" -> Repeat(1, unit, 31, times).takeIf { times in 1..31 }; else -> null }
+        private val TIMES = listOf("", "once", "twice", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+        private val TARGET = Regex("(.+?),? (?:(?:with )?(?:a )?target (?:of )?)?(?:(once|twice)|(\\d{1,2}|${TIMES.drop(3).joinToString("|")}) ?(?:times?|days?|x))(?: in)?(?: an? | per | each | every | ?/ ?)(week|month)", RegexOption.IGNORE_CASE)
+        /** Splits "gym, 5 times a week". Null without a target at the end. */
+        fun targeted(s: String, now: LocalDateTime): Plan? = TARGET.matchEntire(s.trim().replace(Regex("\\s+"), " "))?.destructured?.let { (what, some, count, unit) ->
+            val w = (some + count).lowercase(); val r = target(w.toIntOrNull() ?: TIMES.indexOf(w), unit.lowercase()) ?: return null
+            Plan(what, Due(r.end(now.toLocalDate()).atStartOfDay(), false), r)
+        }
 
         private val UNITS = Regex("(?:(\\d{1,3})(?:nd|rd|th)? |(other|second) )?(day|weekday|week|month|year)s?(?: (.+))?")
         private const val NAME = "(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:days?)?"
@@ -98,11 +114,13 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0) {
 
 /** What was typed for a task: its words, when it is due, and how often. */
 data class Plan(val text: String, val due: Due?, val repeat: Repeat?) {
-    fun words(now: LocalDateTime) = listOfNotNull(due?.words(now), repeat?.words).joinToString(", ")
+    fun words(now: LocalDateTime) = if (repeat != null && repeat.target > 0) repeat.words else listOfNotNull(due?.words(now), repeat?.words).joinToString(", ")
 
     companion object {
         /** Splits "timesheet every fri 3pm". The timing has to come last, and anything unclear stays in the task. */
-        fun split(s: String, now: LocalDateTime): Plan {
+        fun split(s: String, now: LocalDateTime): Plan = Repeat.targeted(s, now) ?: timing(s, now)
+
+        private fun timing(s: String, now: LocalDateTime): Plan {
             val w = s.trim().split(Regex("\\s+")); val i = w.indexOfLast { it.lowercase() == "every" }
             if (i == 0 && Repeat.typed(w.drop(1).joinToString(" "), now) != null) return Plan(s, null, null)
             if (i > 0) {
@@ -124,7 +142,7 @@ data class Plan(val text: String, val due: Due?, val repeat: Repeat?) {
          */
         fun shared(s: String, now: LocalDateTime): Plan {
             val w = s.trim().split(Regex("\\s+")).map { it.trim(',', '.', ';', '(', ')', '?', '!') }
-            val p = split(s, now)
+            val p = timing(s, now)
             if (p.due != null && !p.due.late(now) && !DOUBT.matches(w.drop(p.text.split(' ').size).joinToString(" "))) return p
             val found = ArrayList<Due>(); var i = 0
             while (i < w.size) {
@@ -139,6 +157,6 @@ data class Plan(val text: String, val due: Due?, val repeat: Repeat?) {
         }
 
         /** Reads a timing that is all of [s]. */
-        fun typed(s: String, now: LocalDateTime): Plan? = if (Regex("\\bevery\\b", RegexOption.IGNORE_CASE).containsMatchIn(s)) split("x $s", now).takeIf { it.text == "x" && it.repeat != null } else Due.typed(s, now)?.let { Plan("", it, null) }
+        fun typed(s: String, now: LocalDateTime): Plan? = Repeat.targeted("x $s", now)?.takeIf { it.text == "x" }?.copy(text = "") ?: if (Regex("\\bevery\\b", RegexOption.IGNORE_CASE).containsMatchIn(s)) split("x $s", now).takeIf { it.text == "x" && it.repeat != null } else Due.typed(s, now)?.let { Plan("", it, null) }
     }
 }

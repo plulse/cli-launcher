@@ -24,6 +24,28 @@ class StreakTest : Screen() {
         assertEquals(name, strings(c.getJSONArray("done")), w.done.map { Week.said(it) }); assertEquals(name, strings(c.getJSONArray("overdue")), w.overdue.map { it.text }); assertEquals(name, strings(c.getJSONArray("next")), w.next.map { it.text })
     }
 
+    @Test fun sharedTargets() = all("targets").forEach { c ->
+        val name = c.getString("name"); val today = LocalDate.parse(c.getString("today")); val i = Item("a", false, "gym", false, 1, 1, false, c.getJSONObject("task").toString())
+        if (!c.optBoolean("target", true)) assertNull(name, i.progress(today)) else {
+            assertEquals(name, c.getString("said"), i.reached(today)); assertEquals(name, c.getString("due"), i.due(today).toString()); assertEquals(name, c.getBoolean("ticked"), i.ticked(today))
+            val s = Streak.of(i, today)!!; assertEquals(name, c.getString("words"), s.words); assertEquals(name, strings(c.getJSONArray("weeks")), s.grid(today).map { it.second })
+        }
+    }
+
+    /** Dates go by today, so this only ticks today and yesterday where that is the same week. */
+    @Test fun targetOnScreen() {
+        val today = LocalDate.now(); assertEquals("task added: gym, 5 times a week", type("task gym, 5 times a week")); val book = Notebook(Store(app))
+        assertEquals("""{"due":"${today.plusDays(7L - today.dayOfWeek.value)}","repeat":"1 week","target":5}""", book.tasks.single().extra)
+        book.add(false, listOf(Plan.split("stretch 3 times a month", LocalDateTime.now()), Plan.split("sauna once a week", LocalDateTime.now()))); type("tasks"); shot("target-open"); assertTrue("${texts()}", texts().any { it.startsWith("[ ] gym\n    0/5 this week") })
+        tap(texts().first { it.startsWith("[ ] sauna") }); assertTrue("done, 1/1 this week" in texts()); tap(texts().first { it.startsWith("[ ] gym") }); shot("target-ticked")
+        assertTrue("${texts()}", texts().containsAll(listOf("done, 1/5 this week", "[x] gym\n    1/5 this week"))); tap("undo"); assertTrue(texts().any { it.startsWith("[ ] gym\n    0/5 this week") })
+        val gym = book.tasks.first { it.text == "gym" }.id; val monday = today.minusDays(today.dayOfWeek.value - 1L)
+        for (w in 4L downTo 1L) for (n in listOf(0L, 1L, 3L, 4L, 6L)) if (w != 3L || n != 6L) book.tick(gym, monday.minusWeeks(w).plusDays(n).atTime(18, 0)); book.tick(gym)
+        back(); settle(); val s = type("streak gym"); shot("target-streak"); assertTrue(s, s.startsWith("gym, 5 times a week\n2 weeks in a row, best 2, 1/5 this week\n")); assertTrue(s, "x x . x x . .  4/5" in s)
+        type("streak"); shot("target-streaks"); assertTrue("${texts()}", texts().containsAll(listOf("gym", "2 weeks in a row", "stretch", "not ticked yet", "1 week in a row")))
+        type("week"); shot("target-week"); assertFalse("[ ] overdue" in texts())
+    }
+
     @Test fun farAwayDates() {
         val today = LocalDate.of(2027, 2, 5); fun of(due: String, repeat: String) = Streak.of(Item("a", false, "a", false, 1, 1, false, """{"due":"$due","repeat":"$repeat","finished":["2027-02-05"]}"""), today)
         listOf("2027-02-05", "2027-06-01", "2020-01-01").forEach { d -> listOf("1 day", "999 week", "weekday", "mon wed", "1 month 31", "999 month 1").forEach { assertEquals("$d $it", 1, of(d, it)!!.now) } }

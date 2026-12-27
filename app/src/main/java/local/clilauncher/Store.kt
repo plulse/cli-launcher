@@ -82,6 +82,12 @@ class Store(c: Context) {
     var deck get() = p.getLong("deck", 0); set(v) = p.edit().putLong("deck", v).apply()
     /** What the four tiles in the pull-down panel run. */
     var tiles get() = list("tiles").takeIf { it.size == 4 } ?: listOf("note", "timer 10", "desk", "tasks"); set(v) = save("tiles", v)
+    /** The Pebble app that may see tasks and run [watchCommands], or empty while the watch is off. */
+    var watch get() = p.getString("watch", "")!!; set(v) = p.edit().putString("watch", v).apply()
+    var watchCommands get() = list("watchCommands").takeIf { it.size == Cmd.WATCH } ?: listOf("torch", "timer 10", "play", "next", "prev", "clear"); set(v) = save("watchCommands", v)
+    /** Task id to what its pin on the watch's timeline says, as "milliseconds|words". */
+    var watchPins get() = map("watchPins"); set(v) = save("watchPins", v)
+    var watchError get() = p.getString("watchError", "")!!; set(v) = p.edit().putString("watchError", v).apply()
     /** One word to the commands it runs, one on each line. */
     var routines get() = map("routines"); set(v) = save("routines", v)
     /** One word to the tasks it adds, one on each line. */

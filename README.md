@@ -1,13 +1,15 @@
 # CLI Launcher
 
-A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7. No internet permission. It uses two libraries: Android's own `androidx.window` for the fold, and Shizuku's for the wifi, bluetooth, data and kill commands.
+A terminal style home screen for Android 13 and later, made for a Galaxy Z Flip7. No internet permission. It uses three libraries: Android's own `androidx.window` for the fold, Shizuku's for the wifi, bluetooth, data and kill commands, and PebbleKit 2 for a Pebble watch.
 
 - `app/src/main/java/local/clilauncher/`: `MainActivity` (home and prompt), `Drawer`, `Apps`, `Notes` (notifications, where `quiet <app>` folds an app into one line for all quiet apps), `Timer`, `CoverWidget` and `CoverActivity` (front screen widget and full page), `Store` (settings), `Logic` (sums, search, commands).
 - Install it with Obtainium and Shizuku. Play Protect blocks an app that reads notifications when it is installed from a plain download.
 - `Work.kt` there holds unit conversion, plate weight and reading times. `Steel.kt` holds steel sections, tapping drills and bolts. `answers/` has the cases and tables that the apps are tested against, and where the numbers come from. `Shell.kt` holds the Shizuku commands.
 - `Sides.kt` there holds the two side panels: notes and tasks on the left, widgets on the right. The three middle buttons under the prompt run any command (`button 2 <command>`), and so do four on the front screen's full page (`front 2 <command>`).
 - `Pages.kt` there is the last box on the home screen, which holds favourites, Anki or both, and swipes between them. `Anki.kt` shows and grades the current card of a deck through AnkiDroid's own interface. In laptop mode it has the card above the fold and the keys below it. AnkiDroid gives out only the names of pictures and sounds, so they are read through Shizuku, or directly from an old style `AnkiDroid` folder with All files access.
-- `Notebook.kt` there holds notes and tasks, each with an id and the time it last changed, so that copies from two devices can be joined. `Repeat.kt` works out when a repeating task is due next, `Streak.kt` how many times in a row it was done and what is in the weekly review, and `Timer.kt` rings for tasks with a time. `Sync.kt` keeps them in step with one JSON file the user picks, such as in a cloud drive, and checks it on coming home and about once an hour. `notes-format/` has the rules of that file, which other apps share. The launcher itself never goes online.
+- `Notebook.kt` there holds notes and tasks, each with an id and the time it last changed, so that copies from two devices can be joined. `Repeat.kt` works out when a repeating task is due next, and reads targets such as `gym, 5 times a week`, `Streak.kt` how many times in a row it was done and what is in the weekly review, and `Timer.kt` rings for tasks with a time. `Sync.kt` keeps them in step with one JSON file the user picks, such as in a cloud drive, and checks it on coming home and about once an hour. `notes-format/` has the rules of that file, which other apps share. The launcher itself never goes online.
+- `Watch.kt` there is the phone's side of CLI Watch, below. It is off until a Pebble app is picked under options > watch.
+- `dict <word>` opens CLI Dictionary, or says where to get it.
 - `Gear.kt` there reads the batteries of connected Bluetooth devices. `Backup.kt` saves the settings to a file and checks one before using it. Routines (`routine <word> = <command>, <command>`), lists (`list <word> = <task>, <task>`) and replies to notifications are in `MainActivity`, and `Booking` in `Work.kt` reads the day and time of `event`.
 - `Beyond.kt` there holds what shows outside the launcher: the prompt over other apps (as the digital assistant), four pull-down tiles (`tile 1 <command>`), the text menu and share targets, the live wallpaper and the screen saver. Text from other apps is kept or read for sizes and dates, never run. Text shared as a task gets its due time from the words.
 - `Faults.kt` there writes down crashes for the `log` command. They stay on the phone.
@@ -34,9 +36,9 @@ Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need
 
 ## Licence
 
-The code here is under the MIT licence, see `LICENSE.md`. Other people's parts keep their own, and the app shows them all under options > licences:
+The code here is under the MIT licence, see `LICENSE.md`. Other people's parts keep their own, and the launcher shows those of its own parts under options > licences:
 
 - The Hack font, also inside `design/mockup.html`: MIT and the Bitstream Vera licence, see `licences/Hack.md`.
 - The Japanese letters in CLI Watch, from DotGothic16: SIL Open Font License, see `watch/licences/DotGothic16.md`.
 - Shizuku's library: MIT, see `licences/MIT.md`.
-- Android's `androidx` libraries, Kotlin's and the Gradle wrapper: Apache 2.0, see `licences/Apache-2.0.md`.
+- PebbleKit 2 and Kermit, for the watch, Android's `androidx` libraries, Kotlin's and the Gradle wrapper: Apache 2.0, see `licences/Apache-2.0.md`.
