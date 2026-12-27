@@ -8,7 +8,13 @@ on:
     paths-ignore: ['**.md', VERSION, BUILD, 'watch/**', .github/workflows/watch.yml]
   pull_request:
   workflow_call:
+  # For trying something out: only the named parts of phone/test.py. It never counts as a pass, because
+  # tools/tested.sh only looks at pushes, so the whole test still has to run before a release.
   workflow_dispatch:
+    inputs:
+      parts:
+        description: 'Only these parts of the phone test, such as: alarms watch. Empty for all the tests'
+        default: ''
 permissions:
   contents: read
 
@@ -39,7 +45,7 @@ jobs:
           case "$T" in passed*) echo "by=${T#* }" >> "$GITHUB_OUTPUT"; echo "::notice::This code has already passed, in ${T#* }." ;; esac
   test:
     needs: tested
-    if: needs.tested.outputs.by == ''
+    if: needs.tested.outputs.by == '' && !inputs.parts
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -79,7 +85,9 @@ jobs:
           wait $PHONE || { cat start.txt; exit 1; }
           cat start.txt; echo "ready after $SECONDS s"
       - if: steps.has.outputs.test
-        run: python3 phone/test.py app/build/outputs/apk/full/debug/app-full-debug.apk phone/pebble/build/outputs/apk/debug/pebble-debug.apk
+        env:
+          PARTS: ${{ inputs.parts }}
+        run: python3 phone/test.py app/build/outputs/apk/full/debug/app-full-debug.apk phone/pebble/build/outputs/apk/debug/pebble-debug.apk $PARTS
       # 1.15.0 has the test but not this.
       - name: Small copies of the pictures
         if: always() && hashFiles('phone/pictures.py') != ''
