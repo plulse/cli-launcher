@@ -1,3 +1,6 @@
+## 1.19.0 (build 28), 2026-12-27
+A notification every morning at 7:00 to check your tasks, with how many are open, due today and overdue. It stays until you mark it as checked: press checked on it, in the notifications box or at the top of the task list, or type checked. If it is swiped away it comes back without a sound. Change the time with check 6:45, or stop it with check off, also under options > notes + backup. The first one comes the morning after updating.
+
 ## 1.18.0 (build 27), 2026-12-27
 Tasks can have a target for each week or month, such as: task gym, 5 times a week. Tick it on any days: it shows 3/5 this week, starts again each Monday, and streak counts the weeks that reached it. CLI Watch, for the Pebble Time 2, shows today's tasks to tick, the timer and six commands you choose, and puts tasks with a time on the timeline: open cli-watch-0.1.0.pbw below with the Pebble app, then turn it on under options > watch. dict <word> looks a word up in CLI Dictionary. Licences are under options. A very long sum no longer closes the app.
 
