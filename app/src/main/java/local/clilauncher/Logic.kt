@@ -94,6 +94,7 @@ sealed interface Cmd {
     data object Desk : Cmd
     data object Tasks : Cmd
     data object Widgets : Cmd
+    data object Palace : Cmd
     data class NewTask(val text: String) : Cmd
     data class Key(val number: Int, val command: String, val front: Boolean) : Cmd
     data class Tile(val number: Int, val command: String) : Cmd
@@ -176,7 +177,7 @@ sealed interface Cmd {
             "panel" to listOf("panel", "home panel", "anki"), "buttons" to listOf("buttons", "button"), "front" to listOf("front", "front screen"), "tiles" to listOf("tiles", "tile"),
             "apps" to listOf("apps", "other apps", "assistant", "wallpaper", "screen saver"), "menus" to listOf("menus", "menu", "share"),
             "watch" to listOf("watch", "pebble"),
-            "notes" to listOf("notes", "notes file", "notes + backup"), "check" to listOf("check", "morning check"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"),
+            "palace" to listOf("palace", "palace file"), "notes" to listOf("notes", "notes file", "notes + backup"), "check" to listOf("check", "morning check"), "backup" to listOf("backup", "settings backup"), "routines" to listOf("routines"), "lists" to listOf("lists", "checklists"),
             "licences" to listOf("licences", "licenses", "licence", "license"))
 
         /** Reads "<word> = <one>, <two>", or gives back null. */
@@ -201,6 +202,7 @@ sealed interface Cmd {
                 "setup" -> return Setup
                 "version" -> return Version
                 "desk" -> return Desk
+                "palace" -> return Palace
                 "tasks" -> return Tasks
                 "routines" -> return Routines
                 "routine" -> return Usage(ROUTINE)

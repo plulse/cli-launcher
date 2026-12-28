@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.text.TextUtils
 import android.view.Gravity
@@ -15,12 +16,15 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.time.LocalDateTime
 
 const val FG = 0xFF00EB46.toInt()
 const val DIM = 0xFF00962D.toInt()
 const val DARK = 0xFF005F1E.toInt()
 const val HI = 0xFFC8FFD5.toInt()
 const val WARN = 0xFFE6FF4D.toInt()
+/** The usual green, red for overdue and yellow for today. */
+val TONES = intArrayOf(FG, 0xFFFF5A4D.toInt(), WARN)
 const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
 const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
 
@@ -43,6 +47,16 @@ fun Context.button(s: CharSequence, on: Boolean = false, tap: () -> Unit) = text
     gravity = Gravity.CENTER; minHeight = dp(44); setPadding(dp(8), 0, dp(8), 0)
     background = pressable(on); isSelected = on; setOnClickListener { tap() }
 }
+
+/** A button with a line round it. */
+fun Context.key(s: CharSequence, tap: () -> Unit) = button(s, tap = tap).apply { background = LayerDrawable(arrayOf(pressable(), outline())); setPadding(0, 0, 0, 0); textSize = 14f; maxLines = 1 }
+
+/** Red once a task is overdue and yellow on its day, or 0 if it is neither or the colours are off. */
+fun Store.colour(i: Item, now: LocalDateTime) = if (taskColours) TONES[tone(i, now)].takeIf { it != FG } ?: 0 else 0
+/** The same as a number: 1 for overdue and 2 for today. */
+fun tone(i: Item, now: LocalDateTime): Int { val today = now.toLocalDate(); val d = i.due(today) ?: return 0; return if (i.ticked(today)) 0 else if (d.late(now)) 1 else if (d.at.toLocalDate() == today) 2 else 0 }
+/** Colours the words of a [row], unless [colour] is 0. */
+fun LinearLayout.paint(colour: Int) = apply { if (colour != 0) for (k in 0 until childCount) (getChildAt(k) as TextView).setTextColor(colour) }
 
 /** A name on the left and something dim on the right, tall enough to tap. */
 fun Context.row(left: CharSequence, right: CharSequence = "", on: Boolean = false, indent: Int = 8, tap: () -> Unit) = LinearLayout(this).apply {

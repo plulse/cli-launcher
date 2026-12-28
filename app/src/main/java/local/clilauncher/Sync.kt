@@ -69,7 +69,7 @@ object Sync {
     /** Checks the file about once an hour while the phone is in a pocket. Android can put it off while the phone lies still for long. */
     fun hourly(c: Context) {
         val jobs = c.getSystemService(JobScheduler::class.java)
-        if (Store(c).syncFile.isEmpty()) jobs.cancel(HOURLY)
+        if (Store(c).let { it.syncFile.isEmpty() && it.palaceFile.isEmpty() }) jobs.cancel(HOURLY)
         else if (jobs.getPendingJob(HOURLY) == null) jobs.schedule(JobInfo.Builder(HOURLY, ComponentName(c, NotesJob::class.java)).setPeriodic(60 * 60_000L).build())
     }
     /** Gives back false if there is no file. Otherwise [then] is called once it has been read. */
@@ -136,6 +136,12 @@ object Sync {
 }
 
 class NotesJob : JobService() {
-    override fun onStartJob(p: JobParameters) = Sync.quietly(this) { jobFinished(p, false) }
+    override fun onStartJob(p: JobParameters): Boolean {
+        var left = 1; fun one() { if (--left == 0) jobFinished(p, false) }
+        if (Sync.quietly(this) { one() }) left++
+        if (PalaceSync.quietly(this) { one() }) left++
+        // Both answer later, on this thread.
+        return --left > 0
+    }
     override fun onStopJob(p: JobParameters) = false
 }

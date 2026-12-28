@@ -197,7 +197,7 @@ open class MainActivity : Activity() {
         showNotes()
         if (sides.open === notesSide) notesSide.refresh()
         resumed = true; if (pages.page == "anki") anki.back()
-        Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (page == "notes file") notesFile(); if (page == "watch") watch(); fresh?.invoke() }; Sync.retry(this); Sync.home(this); Watch.changed(this)
+        Sync.watch = { if (sides.open === notesSide) notesSide.refresh(); if (page == "notes file") notesFile(); if (page == "watch") watch(); fresh?.invoke() }; Sync.retry(this); Sync.home(this); PalaceSync.retry(this); Watch.changed(this)
         if (setupShowing) setup()
         passOn()
     }
@@ -296,7 +296,7 @@ open class MainActivity : Activity() {
         }
         val line = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL
-            mark = text("> "); addView(mark); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(wipe)
+            mark = text("> ").apply { contentDescription = "hold for the mind palace"; setOnLongClickListener { (replying == null && !floating).also { if (it) palace() } } }; addView(mark); addView(prompt, LinearLayout.LayoutParams(0, WRAP, 1f)); addView(wipe)
         }
         lower = column().apply { setPadding(dp(6), 0, dp(6), dp(6)); addView(line()); addView(outScroll); addView(hits); addView(line()); addView(line); addView(keys) }
         val all = column().apply {
@@ -316,8 +316,6 @@ open class MainActivity : Activity() {
         if (floating) { lower.background = LayerDrawable(arrayOf(android.graphics.drawable.ColorDrawable(Color.BLACK), outline())); return all }
         return FrameLayout(this).apply { setBackgroundColor(Color.BLACK); for (v in listOf(picture, all, sides)) addView(v, FrameLayout.LayoutParams(MATCH, MATCH)) }
     }
-
-    private fun key(s: String, tap: () -> Unit) = button(s, tap = tap).apply { background = LayerDrawable(arrayOf(pressable(), outline())); setPadding(0, 0, 0, 0); textSize = 14f; maxLines = 1 }
 
     // ---- desk mode: the phone half folded and standing up
 
@@ -574,7 +572,7 @@ open class MainActivity : Activity() {
 
     /** These change or need the home screen itself. A routine goes there whole if any of its commands do. */
     private fun needsHome(c: Cmd): Boolean = when (c) {
-        Cmd.Apps, Cmd.Icons, Cmd.Unhide, Cmd.Setup, Cmd.Tasks, Cmd.Widgets, Cmd.Desk -> true
+        Cmd.Apps, Cmd.Icons, Cmd.Unhide, Cmd.Setup, Cmd.Tasks, Cmd.Widgets, Cmd.Desk, Cmd.Palace -> true
         is Cmd.Options, is Cmd.Key, is Cmd.Tile, is Cmd.Watch, is Cmd.Transparency, is Cmd.Background, is Cmd.Favourite, is Cmd.Move, is Cmd.Hide, is Cmd.Search -> true
         is Cmd.Quiet -> c.app.isEmpty()
         is Cmd.RunRoutine -> store.routines[c.word].orEmpty().lines().any { understand(it).let { s -> s !is Cmd.RunRoutine && needsHome(s) } }
@@ -602,7 +600,7 @@ open class MainActivity : Activity() {
     private fun options(page: String = "") {
         if (floating) { goHome("options $page".trim()); return }
         when (page) {
-            "look" -> look(); "home" -> homeOptions(); "panel" -> choosePages(); "buttons" -> buttonOptions(); "front" -> chooseWhich(frontSlots); "tiles" -> chooseWhich(tileSlots)
+            "palace" -> palace("backup"); "look" -> look(); "home" -> homeOptions(); "panel" -> choosePages(); "buttons" -> buttonOptions(); "front" -> chooseWhich(frontSlots); "tiles" -> chooseWhich(tileSlots)
             "apps" -> beyond(); "menus" -> menus(); "watch" -> watch(); "notes" -> notesFile(); "check" -> morning(); "backup" -> backupPanel(); "routines" -> routines(); "lists" -> lists(); "licences" -> licences()
             else -> {
                 say {
@@ -657,6 +655,7 @@ open class MainActivity : Activity() {
     private fun homeOptions(): Unit = sheet("home", "options", { options() }) {
         it.addView(row("home panel", store.pages.joinToString(", ")) { choosePages() })
         it.addView(row("favourites", "how to change") { favouritesHelp() })
+        it.addView(row("task colours", if (store.taskColours) "red overdue, yellow today" else "off") { store.taskColours = !store.taskColours; homeOptions() })
         it.addView(row("quiet apps", store.quiet.size.let { n -> if (n == 0) "none" else "$n" }) { quietApps() })
         it.addView(row("bluetooth batteries", if (!store.gear) "off" else if (Gears.allowed(this)) "on" else "tap to allow") { if (store.gear && !Gears.allowed(this)) askGear { homeOptions() } else { store.gear = !store.gear; gears.look(); homeOptions() } })
         if ("anki" in store.pages) {
@@ -674,6 +673,7 @@ open class MainActivity : Activity() {
 
     private fun saving(): Unit = sheet("saving", "options", { options() }) {
         it.addView(row("notes file", store.syncName.ifEmpty { "off" }) { notesFile() })
+        it.addView(row("palace file", store.palaceName.takeIf { store.palaceFile.isNotEmpty() } ?: "off") { palace("backup") })
         it.addView(row("settings backup", "save or restore") { backupPanel() })
         it.addView(row("tasks due", if (store.dueAlerts) "notify on this phone" else "no notification") { alertDues(!store.dueAlerts); saving() })
         it.addView(row("morning check", Check.words(store.checkAt)) { morning() })
@@ -1017,8 +1017,8 @@ open class MainActivity : Activity() {
         val now = LocalDateTime.now(); val w = Week(Notebook(store).items, now)
         say { o ->
             fun part(title: String, l: List<View>, colour: Int = DIM) { o.addView(text(title, colour)); l.ifEmpty { listOf(text("nothing")) }.forEach { o.addView(it) } }
-            fun open(l: List<Item>) = l.map { t -> row("[ ] " + t.text, Week.whenDue(t, now)) { openSide(notesSide) } }
-            part(Week.DONE, w.done.map { text("[x] " + Week.said(it)) }); part(Week.OVERDUE, open(w.overdue), if (w.overdue.isEmpty()) DIM else WARN); part(Week.NEXT, open(w.next))
+            fun open(l: List<Item>) = l.map { t -> row("[ ] " + t.text, Week.whenDue(t, now)) { openSide(notesSide) }.paint(store.colour(t, now)) }
+            part(Week.DONE, w.done.map { text("[x] " + Week.said(it)) }); part(Week.OVERDUE, open(w.overdue), if (w.overdue.isEmpty()) DIM else if (store.taskColours) TONES[1] else HI); part(Week.NEXT, open(w.next))
             o.addView(row("copy") { copy(w.text(now)) })
         }
         keepFresh({ Week(Notebook(store).items, now).text(now) }, w.text(now)) { review() }
@@ -1062,9 +1062,16 @@ open class MainActivity : Activity() {
     private fun pick(i: Intent, code: Int) { @Suppress("DEPRECATION") try { startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), code) } catch (e: Exception) { tell("Could not open the file picker.", WARN) } }
 
     private fun backupPanel(): Unit = sheet("backup", "notes + backup", { saving() }) { o ->
-        o.addView(text("Favourites, folders, aliases, buttons, routines, widgets and the rest of the options. Notes, tasks, reminders and the background picture are not included.", DIM))
+        o.addView(text("Favourites, folders, aliases, buttons, routines, widgets and the rest of the options. Notes, tasks, reminders, the mind palace and the background picture are not included.", DIM))
         o.addView(row("save to a file") { pick(Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json").putExtra(Intent.EXTRA_TITLE, "cli-settings.json"), SAVE_SETTINGS) })
         o.addView(row("restore from a file") { pick(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), READ_SETTINGS) })
+    }
+
+    /** The letters of this screen fall, and become the palace. */
+    private fun palace(page: String? = null) {
+        stopReply(); prompt.setText(""); hideKeyboard(); say {}; showDrawer(false); sides.show(null)
+        // Once the keyboard and the panel are gone, so that every letter is where it is seen.
+        home.postDelayed({ if (!isDestroyed) { Letters.last = if (deskOpen) null else Letters.of(this); startActivity(Intent(this, PalaceActivity::class.java).putExtra(PalaceActivity.PAGE, page)) } }, 60)
     }
 
     private fun saveSettings(to: Uri) {
@@ -1187,6 +1194,7 @@ open class MainActivity : Activity() {
             is Cmd.Check -> { checkAt(c.minute); if (c.minute < 0) tell("No morning check any more.") else tell("morning check at ${Check.words(c.minute)} each day") }
             is Cmd.Streaks -> streaks(c.words)
             Cmd.Review -> review()
+            Cmd.Palace -> palace()
             is Cmd.Quiet -> if (c.app.isEmpty()) quietApps() else quiet(c.app, c.on)
             is Cmd.Log -> if (c.clear) { Faults.clear(this); tell("log cleared") } else log()
             is Cmd.Text -> person(c.who, "text ${c.who} ${c.message}") { start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", it, null)).putExtra("sms_body", c.message)) }
@@ -1269,7 +1277,7 @@ open class MainActivity : Activity() {
         if (found.isEmpty() && due.isEmpty()) tell("Nothing on $word.") else say { o ->
             o.addView(text(word, DIM))
             found.forEach { e -> o.addView(row(e.time + " " + e.title) { start(Intent(Intent.ACTION_VIEW, e.uri)) }) }
-            due.forEach { t -> val d = t.due(now.toLocalDate())!!; o.addView(row("[ ] " + t.short(now.toLocalDate()), if (d.late(now)) "overdue" else if (d.timed) d.at.format(DateTimeFormatter.ofPattern("HH:mm")) else "due") { openSide(notesSide) }.apply { if (d.late(now)) ((this as LinearLayout).getChildAt(1) as TextView).setTextColor(WARN) }) }
+            due.forEach { t -> val d = t.due(now.toLocalDate())!!; o.addView(row("[ ] " + t.short(now.toLocalDate()), if (d.late(now)) "overdue" else if (d.timed) d.at.format(DateTimeFormatter.ofPattern("HH:mm")) else "due") { openSide(notesSide) }.paint(store.colour(t, now))) }
         }
         keepFresh({ Agenda.due(this, tomorrow) }, due) { agenda(tomorrow) }
     }
@@ -1305,7 +1313,7 @@ open class MainActivity : Activity() {
         say { o ->
             undo?.let { (what, f) -> o.addView(row("done: $what", "undo") { f(); reminders() }) }
             if (l.isEmpty()) o.addView(text("No reminders. Type remind 3pm <what>.", DIM))
-            l.forEach { r -> o.addView(row((if (r.at.toLocalDate().isAfter(now.toLocalDate().plusDays(6))) r.at.format(DateTimeFormatter.ofPattern("d MMM HH:mm")).lowercase() else stamp(r.at)) + " " + r.what, if (r.at.isBefore(now)) "overdue, done" else "done") { reminders(r.what to r.done()) }) }
+            l.forEach { r -> o.addView(row((if (r.at.toLocalDate().isAfter(now.toLocalDate().plusDays(6))) r.at.format(DateTimeFormatter.ofPattern("d MMM HH:mm")).lowercase() else stamp(r.at)) + " " + r.what, if (r.at.isBefore(now)) "overdue, done" else "done") { reminders(r.what to r.done()) }.paint(if (!store.taskColours) 0 else if (r.at.isBefore(now)) TONES[1] else if (r.at.toLocalDate() == now.toLocalDate()) TONES[2] else 0)) }
         }
         keepFresh({ Reminders.coming(this).map { it.at to it.what } }, l.map { it.at to it.what }) { reminders() }
     }
@@ -1439,6 +1447,7 @@ open class MainActivity : Activity() {
             checked              marks the list as checked today
             check 7am, check off when to ask for that
             week                 weekly review: done, overdue, next
+            palace               the mind palace, or hold the >
             streak, streak gym   how many in a row
             list <word> = <task>, <task>
             lists, list del <word>

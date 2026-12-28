@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk> [only these parts, such as: alarms watch]
 It covers what the other tests can't, because it needs a real Android: alarms with the screen off, the
-hourly check of the notes file, a restart, the clock's time zone, CLI Watch through another app and what is left after a crash.
+hourly check of the notes file, the palace and its backup, a restart, the clock's time zone, CLI Watch through another app and what is left after a crash.
 Pictures go to phone/shots. Everything on the phone is made up."""
 import json, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -11,6 +11,7 @@ APP = 'local.clilauncher'
 ADB = os.path.join(os.environ['ANDROID_HOME'], 'platform-tools', 'adb')
 SHOTS = Path(__file__).parent / 'shots'
 FILE = '/sdcard/Download/cli-notes.json'
+PALACE = '/sdcard/Download/cli-palace.json'
 
 def adb(*a, ok=True):
     r = subprocess.run([ADB, *a], capture_output=True, text=True, timeout=120)
@@ -131,6 +132,17 @@ def computer():
     # Left locked, the next part finds the lock screen.
     on()
 
+def palace():
+    """the palace opens from the prompt, keeps what is placed and backs itself up when it is left"""
+    def say(q, answer): tap('go, place, dig'); sh("input text '%s'" % q.replace(' ', '%s')); sh('input keyevent ENTER'); see(answer)
+    # What the switch in Android's settings does, for the street of folders.
+    sh(f'appops set {APP} MANAGE_EXTERNAL_STORAGE allow')
+    run('palace'); shot('palace-fall'); see('workshop'); shot('palace')
+    say('backup', 'new file'); tap('new file'); see('save'); tap('save'); see('saved, checked', 60)
+    say('place anvil the gate code', 'the gate code'); shot('palace-placed'); say('files', 'the street'); time.sleep(1); shot('palace-street'); home(); see('app or command')
+    wait('leaving did not back it up', lambda: 'the gate code' in sh(f'cat {PALACE}'), 30)
+    run('palace'); see('workshop'); say('find gate', 'the gate code'); home()
+
 def told(what, f=lambda d: True, seconds=20):
     """The latest thing the pretend Pebble app was told that fits."""
     def look():
@@ -168,7 +180,7 @@ def crash():
     sh('input keyevent HOME', ok=False); see('app or command', 90)
     run('log'); see('stopped: '); shot('log')
 
-PARTS = [install, alarms, zone, file, computer, watch, restart, crash]
+PARTS = [install, alarms, zone, file, computer, palace, watch, restart, crash]
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
 

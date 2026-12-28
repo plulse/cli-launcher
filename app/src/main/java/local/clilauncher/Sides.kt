@@ -258,9 +258,9 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         if (Check.waiting(a)) list.addView(a.row("morning check", "mark as checked") { Check.mark(a); refresh() })
         if (tasks.isEmpty()) list.addView(a.text(none ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
         tasks.forEach { t ->
-            val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate()); val shown = t.due(now.toLocalDate())
-            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + (t.reached(now.toLocalDate())?.let { r -> r + if (t.slot != null || !ticked && !shown!!.at.toLocalDate().isAfter(now.toLocalDate())) ", " + shown!!.words(now) else "" } ?: Plan("", due, t.repeat).words(now).let { if (ticked) "next " + it.removePrefix("due ") else it }), ForegroundColorSpan(if (shown!!.late(now)) WARN else DIM), 0)
-            list.addView(line(mark(t, if (ticked) "[x] " else "[ ] "), words, if (ticked) DIM else FG, {
+            val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate()); val shown = t.due(now.toLocalDate()); val colour = store.colour(t, now)
+            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + (t.reached(now.toLocalDate())?.let { r -> r + if (t.slot != null || !ticked && !shown!!.at.toLocalDate().isAfter(now.toLocalDate())) ", " + shown!!.words(now) else "" } ?: Plan("", due, t.repeat).words(now).let { if (ticked) "next " + it.removePrefix("due ") else it }), ForegroundColorSpan(if (colour != 0) colour else if (shown!!.late(now)) HI else DIM), 0)
+            list.addView(line(mark(t, if (ticked) "[x] " else "[ ] "), words, if (ticked) DIM else if (colour != 0) colour else FG, {
                 stop(); val next = book.tick(t.id)
                 undo = next?.let { "done, $it" to { book.restore(listOf(t)); undo = null; refresh() } }
                 refresh()

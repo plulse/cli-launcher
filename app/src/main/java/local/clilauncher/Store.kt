@@ -104,6 +104,17 @@ class Store(c: Context) {
     /** The last day the list was checked for, and the last day that rang. */
     var checked get() = p.getString("checked", "")!!; set(v) = p.edit().putString("checked", v).apply()
     var checkRung get() = p.getString("checkRung", "")!!; set(v) = p.edit().putString("checkRung", v).apply()
+    /** Whether overdue tasks are red and today's yellow in the lists on the home screen. */
+    var taskColours get() = p.getBoolean("taskColours", true); set(v) = p.edit().putBoolean("taskColours", v).apply()
+    /** The file the mind palace is copied to, or empty. [palaceWrote] has the last few things written there, as hashes, and [palaceOther] is true while it holds a palace from elsewhere. */
+    var palaceFile get() = p.getString("palaceFile", "")!!; set(v) = p.edit().putString("palaceFile", v).apply()
+    var palaceName get() = p.getString("palaceName", "")!!; set(v) = p.edit().putString("palaceName", v).apply()
+    var palaceError get() = p.getString("palaceError", "")!!; set(v) = p.edit().putString("palaceError", v).apply()
+    var palaceSaved get() = p.getLong("palaceSaved", 0); set(v) = p.edit().putLong("palaceSaved", v).apply()
+    var palaceChanged get() = p.getLong("palaceChanged", 0); set(v) = p.edit().putLong("palaceChanged", v).apply()
+    var palaceDirty get() = p.getBoolean("palaceDirty", false); set(v) = p.edit().putBoolean("palaceDirty", v).apply()
+    var palaceOther get() = p.getBoolean("palaceOther", false); set(v) = p.edit().putBoolean("palaceOther", v).apply()
+    var palaceWrote get() = list("palaceWrote"); set(v) = save("palaceWrote", v)
     /** Mistakes from before this are not shown in the log. */
     var logFrom get() = p.getLong("logFrom", 0); set(v) = p.edit().putLong("logFrom", v).apply()
     var gear get() = p.getBoolean("gear", true); set(v) = p.edit().putBoolean("gear", v).apply()

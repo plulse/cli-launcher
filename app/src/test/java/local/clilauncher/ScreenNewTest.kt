@@ -124,7 +124,7 @@ m.addBoundWidget(i.getIntExtra("appWidgetId", 0), listOf(month, mail).first { it
         tap("options"); tap("look"); tap("options"); assertFalse("the button closes any page", "app icons" in texts())
         type("options tiles"); assertTrue("tile 4" in texts()); type("options look"); assertTrue("app icons" in texts()); type("background"); assertTrue("app icons" in texts()); type("options menus"); assertTrue("when something is shared" in texts())
         prompt.setText("half"); settle(); back(); assertEquals("", prompt.text.toString()); assertTrue("typing is cleared first", "when something is shared" in texts())
-        assertTrue("options, then look, home" in type("options nonsense")); Cmd.PAGES.keys.forEach { p -> type("options $p"); assertTrue(p, texts().any { it.startsWith("< ") }) }
+        assertTrue("options, then look, home" in type("options nonsense")); (Cmd.PAGES.keys - "palace").forEach { p -> type("options $p"); assertTrue(p, texts().any { it.startsWith("< ") }) }
     }
     @Test fun optionsPanel() { tap("options"); shot("options"); tap("look"); shot("look"); tap("app icons"); assertEquals(1, Store(app).icons) }
 
