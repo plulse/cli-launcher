@@ -71,6 +71,7 @@ def install(apk):
     adb('install', '-r', '-g', apk); sh(f'cmd role add-role-holder android.app.role.HOME {APP}')
     sh('settings put global auto_time_zone 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed; settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
     home(); see('app or command'); assert APP in sh('dumpsys activity activities | grep -m1 -i resumedactivity'); shot('home')
+    global started; started = int(sh('date +%s'))
 
 def press_on(title, key):
     """Presses a button of a notification, which may have to be opened first."""
@@ -117,6 +118,8 @@ def computer():
     """a change from the computer rings with the screen off"""
     # From the home screen, because leaving another app can crash the virtual phone.
     notes = json.loads(sh(f'cat {FILE}')); home(); off()
+    # The launcher stays quiet about what was due before it was first opened, and a task is due at the start of a minute.
+    while int(sh('date +%s')) // 60 == started // 60: time.sleep(1)
     now = int(sh('date +%s')); due = sh(f'date -d @{now - now % 60} +%Y-%m-%dT%H:%M').strip()
     notes['items'].append(dict(id='from-the-computer', kind='task', text='order plate', done=False, made=notes['items'][-1]['made'] + 1, changed=(now - 600) * 1000, deleted=False, due=due))
     Path('notes.json').write_text(json.dumps(notes)); adb('push', 'notes.json', '/data/local/tmp/notes.json'); sh(f'cat /data/local/tmp/notes.json > {FILE}'); assert not notified('order plate')
@@ -181,9 +184,9 @@ def crash():
     sh('input keyevent HOME', ok=False); see('app or command', 90)
     run('log'); see('stopped: '); shot('log')
 
-PARTS = [install, alarms, zone, file, computer, palace, watch, restart, crash]
+PARTS = [install, alarms, zone, file, palace, computer, watch, restart, crash]
 # GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
-HALVES = {'first': [alarms, watch, crash], 'second': [zone, file, computer, palace, restart]}
+HALVES = {'first': [alarms, watch, crash], 'second': [zone, file, palace, computer, restart]}
 assert sorted(f.__name__ for f in [install, *HALVES['first'], *HALVES['second']]) == sorted(f.__name__ for f in PARTS), 'each part has to be in one half'
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
