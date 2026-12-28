@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk> [only these parts, such as: alarms watch]
+"""Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk> [only these parts, such as: alarms watch, or: first, or: second]
 It covers what the other tests can't, because it needs a real Android: alarms with the screen off, the
 hourly check of the notes file, the palace and its backup, a restart, the clock's time zone, CLI Watch through another app and what is left after a crash.
 Pictures go to phone/shots. Everything on the phone is made up."""
@@ -133,14 +133,15 @@ def computer():
     on()
 
 def palace():
-    """the palace opens from the prompt, keeps what is placed and backs itself up when it is left"""
+    """the palace opens from the prompt, keeps what is placed and hung up, and backs itself up when it is left"""
     def say(q, answer): tap('go, place, dig'); sh("input text '%s'" % q.replace(' ', '%s')); sh('input keyevent ENTER'); see(answer)
     # What the switch in Android's settings does, for the street of folders.
     sh(f'appops set {APP} MANAGE_EXTERNAL_STORAGE allow')
     run('palace'); shot('palace-fall'); see('workshop'); shot('palace')
     say('backup', 'new file'); tap('new file'); see('save'); tap('save'); see('saved, checked', 60)
-    say('place anvil the gate code', 'the gate code'); shot('palace-placed'); say('files', 'the street'); time.sleep(1); shot('palace-street'); home(); see('app or command')
-    wait('leaving did not back it up', lambda: 'the gate code' in sh(f'cat {PALACE}'), 30)
+    say('place anvil the gate code', 'the gate code'); shot('palace-placed')
+    say('wall', 'use the sample'); tap('use the sample'); see('whole wall'); time.sleep(1); shot('palace-wall'); say('files', 'the street'); time.sleep(1); shot('palace-street'); home(); see('app or command')
+    wait('leaving did not back it up', lambda: all(t in sh(f'cat {PALACE}') for t in ('the gate code', 'hills')), 30)
     run('palace'); see('workshop'); say('find gate', 'the gate code'); home()
 
 def told(what, f=lambda d: True, seconds=20):
@@ -181,10 +182,14 @@ def crash():
     run('log'); see('stopped: '); shot('log')
 
 PARTS = [install, alarms, zone, file, computer, palace, watch, restart, crash]
+# GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
+HALVES = {'first': [alarms, watch, crash], 'second': [zone, file, computer, palace, restart]}
+assert sorted(f.__name__ for f in [install, *HALVES['first'], *HALVES['second']]) == sorted(f.__name__ for f in PARTS), 'each part has to be in one half'
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
 
 def choose(names):
+    names = [n for name in names for n in ([f.__name__ for f in HALVES[name]] if name in HALVES else [name])]
     known = {f.__name__: f for f in PARTS}; wrong = [n for n in names if n not in known]
     if wrong: sys.exit(f'There is no part {", ".join(wrong)}. There are: {", ".join(known)}')
     wanted = {install} | {g for n in names for g in [known[n], *NEEDS.get(known[n], [])]}

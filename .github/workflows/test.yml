@@ -60,6 +60,11 @@ jobs:
   phone:
     needs: tested
     if: needs.tested.outputs.by == ''
+    # Half of the phone test each, at the same time. Parts chosen by hand need only one phone.
+    strategy:
+      fail-fast: false
+      matrix:
+        half: ${{ fromJSON(inputs.parts && '["chosen"]' || '["first", "second"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -70,9 +75,16 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      # Releases before 1.15.0 don't have this test, and undo.sh can bring them back.
+      # undo.sh can bring back releases before 1.15.0, which don't have this test, and ones up to 1.20.0,
+      # which have it in one piece. The first phone does all of that.
       - id: has
-        run: '[ ! -f phone/test.py ] || echo test=yes >> "$GITHUB_OUTPUT"'
+        env:
+          HALF: ${{ matrix.half }}
+          PARTS: ${{ inputs.parts }}
+        run: |
+          [ -f phone/test.py ] || exit 0
+          if [ -z "$PARTS" ] && grep -q '^HALVES' phone/test.py; then PARTS=$HALF; elif [ "$HALF" = second ]; then exit 0; fi
+          echo test=yes >> "$GITHUB_OUTPUT"; echo "parts=$PARTS" >> "$GITHUB_OUTPUT"
       - name: Build the app and start the phone
         if: steps.has.outputs.test
         timeout-minutes: 14
@@ -86,7 +98,7 @@ jobs:
           cat start.txt; echo "ready after $SECONDS s"
       - if: steps.has.outputs.test
         env:
-          PARTS: ${{ inputs.parts }}
+          PARTS: ${{ steps.has.outputs.parts }}
         run: python3 phone/test.py app/build/outputs/apk/full/debug/app-full-debug.apk phone/pebble/build/outputs/apk/debug/pebble-debug.apk $PARTS
       # 1.15.0 has the test but not this.
       - name: Small copies of the pictures
@@ -98,6 +110,6 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: phone-pictures
+          name: phone-pictures-${{ matrix.half }}
           path: phone/shots
           if-no-files-found: ignore
