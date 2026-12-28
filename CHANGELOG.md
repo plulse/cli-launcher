@@ -1,3 +1,6 @@
+## 1.20.0 (build 29), 2026-12-28
+A mind palace: type palace, or hold the > of the prompt, and fall into a wireframe world. Walk with a tap or the joystick, dig rooms, and place notes, tasks, photos, links and words in them. Hang pictures on the walls. Your open tasks are crates on the bench and your streaks grow in the garden. The gate leads to a street where each folder of the phone is a building. backup in there keeps the palace in a file of its own, such as in Filen, which saves itself after you leave, and loads a palace saved in the browser. Tasks that are overdue are now red and today's are yellow, which can be switched off under options > home > task colours.
+
 ## 1.19.0 (build 28), 2026-12-27
 A notification every morning at 7:00 to check your tasks, with how many are open, due today and overdue. It stays until you mark it as checked: press checked on it, in the notifications box or at the top of the task list, or type checked. If it is swiped away it comes back without a sound. Change the time with check 6:45, or stop it with check off, also under options > notes + backup. The first one comes the morning after updating.
 
