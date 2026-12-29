@@ -36,8 +36,8 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
     fun progress(today: LocalDate): Pair<Int, Int>? = repeat?.takeIf { it.target > 0 }?.let { r -> days.distinct().count { it <= today && it >= r.first(today) } to r.target }
     /** Such as 3/5 this week. */
     fun reached(today: LocalDate) = progress(today)?.let { (n, of) -> "$n/$of this ${repeat!!.unit}" }
-    /** For a short list: its words, and how far it is with a target. */
-    fun short(today: LocalDate) = text + (progress(today)?.let { (n, of) -> " $n/$of" } ?: "")
+    /** For a short list: its words, and how far it is with a target, or else how often it repeats. */
+    fun short(today: LocalDate) = text + (progress(today)?.let { (n, of) -> " $n/$of" } ?: repeat?.let { ", ${it.words}" } ?: "")
     /** When it is due, as shown on [today]. With a target that is the first day that can't be skipped any more, or in the next week or month once it is reached or out of reach, unless this one was given a time of its own. */
     fun due(today: LocalDate): Due? {
         val (n, of) = progress(today) ?: return due; if (slot != null) return due
@@ -55,6 +55,31 @@ data class Item(val id: String, val note: Boolean, val text: String, val done: B
     fun finished(day: LocalDate) = with("finished", JSONArray((finished + day).takeLast(if (repeat.let { it != null && it.target > 0 }) MANY else MOST).map { it.toString() }))
     /** Takes back the latest, or only if it was on [day]. */
     fun unfinished(day: LocalDate? = null) = finished.let { l -> if (l.isEmpty() || day != null && l.last() != day) this else with("finished", if (l.size == 1) null else JSONArray(l.dropLast(1).map { it.toString() })) }
+    /** Ticked for a [day] before today, which was forgotten then. The rules are in notes-format/, under Marking an earlier day. */
+    fun did(day: LocalDate): Item {
+        val r = repeat ?: return (if (done) unfinished() else this).copy(done = true).entered(day)
+        fun Due.on() = at.toLocalDate()
+        fun first(d: Due, s: Due?) = if (s != null && s.at < d.at) s.on() else d.on()
+        val l = last; val due = due!!
+        if (days.any { it > day }) {
+            // It was ticked since. If that was late for this same time, that tick now counts for the next one, when that had come.
+            if (r.target > 0 || l == null || l[0].on() <= day || first(l[1], l.getOrNull(2)) > day) return entered(day)
+            val n = r.after(l[1], l.getOrNull(2), day); val o = if (n.on() <= l[0].on()) with("due", r.after(n, null, l[0].on()).toString()) else this
+            return o.entered(day).with("last", JSONArray(listOf("${l[0]}", "$n")))
+        }
+        // Before it is due, it is only early if the time before that was done. Otherwise it was for that one.
+        if (first(due, slot) > day && (r.target > 0 || r.around((slot ?: due).on(), day, day).first().let { from -> days.none { it >= from } })) return entered(day)
+        return with("due", r.after(due, slot, day).toString()).with("slot", null).entered(day).with("last", JSONArray(listOfNotNull(day, due, slot).map { it.toString() }))
+    }
+    /** Not ticked on [day] after all. */
+    fun undid(day: LocalDate): Item {
+        val left = finished.filter { it != day }
+        if (repeat == null) return copy(done = done && days.last() != day).with("finished", if (left.isEmpty()) null else JSONArray(left.map { "$it" }))
+        val l = last?.takeIf { it[0].at.toLocalDate() == day }
+        return (if (l == null) this else with("due", "${l[1]}").with("slot", l.getOrNull(2)?.toString()).with("last", null)).copy(done = done && finished.isNotEmpty()).with("finished", if (left.isEmpty()) null else JSONArray(left.map { "$it" }))
+    }
+    /** Writes [day] down among the others, which stay in order. */
+    private fun entered(day: LocalDate) = finished.let { l -> val at = l.indexOfLast { it <= day } + 1; with("finished", JSONArray((l.take(at) + day + l.drop(at)).takeLast(if (repeat.let { it != null && it.target > 0 }) MANY else MOST).map { "$it" })) }
     /** Its words, also after it was cleared away as done. */
     val words get() = if (gone) more.opt("was") as? String else text
     /** Cleared away as done. Unlike one that was deleted, what it was and when it was done stay known. */
@@ -158,6 +183,8 @@ class Notebook(private val store: Store, private val now: () -> Long = System::c
                 .also { said = it.reached(today) ?: ("next " + next.words(at).removePrefix("due ")) } } }
         return said
     }
+    /** Ticks or unticks one for a [day] before today. */
+    fun mark(id: String, day: LocalDate) = change(setOf(id)) { if (day in it.days) it.undid(day) else it.did(day) }
     /** The words and details go too: only the fact that it was deleted is kept. */
     fun delete(ids: Collection<String>) = change(ids.toSet()) { it.copy(text = "", done = false, gone = true, extra = "") }
     /** Takes ticked tasks off the list, but [done] still knows them. */

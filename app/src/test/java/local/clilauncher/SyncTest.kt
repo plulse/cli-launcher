@@ -92,6 +92,13 @@ class SyncTest {
             val t = Notebook(store).tasks.single(); assertEquals(name, sorted(c.getJSONObject("after")).takeIf { it != "{}" }.orEmpty(), t.extra); assertEquals(name, c.getBoolean("ticked"), t.ticked(at.toLocalDate())); assertEquals(name, c.getBoolean("ticked") && !c.getJSONObject("before").has("repeat"), t.done) }
     }
 
+    @Test fun sharedEarlierDays() {
+        val all = org.json.JSONArray(File("../notes-format/earlier.json").readText())
+        for (i in 0 until all.length()) all.getJSONObject(i).let { c ->
+            fun read(k: String, done: Boolean) = Notebook.parse(org.json.JSONObject().put("app", "cli-notes").put("version", 1).put("items", org.json.JSONArray().put(org.json.JSONObject(c.getJSONObject(k).toString()).put("id", "a").put("kind", "task").put("text", "a").put("done", done).put("made", 1).put("changed", 5).put("deleted", false))).toString()).single()
+            store.saveItems(listOf(read("before", c.optBoolean("done")))); Notebook(store).mark("a", java.time.LocalDate.parse(c.getString("day"))); assertEquals(c.getString("name"), read("after", c.optBoolean("ticked")), Notebook(store).items.single().copy(changed = 5)) }
+    }
+
     @Test fun sharedClears() {
         val all = org.json.JSONArray(File("../notes-format/clears.json").readText())
         for (i in 0 until all.length()) all.getJSONObject(i).let { c ->

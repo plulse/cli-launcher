@@ -68,6 +68,6 @@ class Week(items: List<Item>, now: LocalDateTime) {
         const val OVERDUE = "overdue"
         const val NEXT = "due in the next 7 days"
         fun said(d: Pair<String, Int>) = d.first + if (d.second > 1) ", ${d.second} times" else ""
-        fun whenDue(i: Item, now: LocalDateTime) = i.reached(now.toLocalDate()) ?: i.due!!.words(now).removePrefix("overdue, ").removePrefix("due ")
+        fun whenDue(i: Item, now: LocalDateTime) = i.reached(now.toLocalDate()) ?: ((i.repeat?.let { "${it.words}, " } ?: "") + i.due!!.words(now).removePrefix("overdue, ").removePrefix("due "))
     }
 }

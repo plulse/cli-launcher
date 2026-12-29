@@ -137,6 +137,8 @@ sealed interface Cmd {
     data class Done(val which: String) : Cmd
     /** Empty for every repeating task. */
     data class Streaks(val words: String) : Cmd
+    /** Marks a task as done on an earlier day. */
+    data class Did(val words: String) : Cmd
     data object Review : Cmd
     /** Empty for the list of quiet apps. */
     data class Quiet(val app: String, val on: Boolean) : Cmd
@@ -210,6 +212,7 @@ sealed interface Cmd {
                 "search" -> return Usage("search <words>")
                 "done" -> return Done("today")
                 "streak" -> return Streaks("")
+                "did" -> return Did("")
                 "week" -> return Review
                 "quiet", "loud" -> return Quiet("", word == "quiet")
                 "log" -> return Log(false)
@@ -273,6 +276,7 @@ sealed interface Cmd {
                     return if (n !in 1..WATCH || what.isEmpty()) Usage("watch 1 to $WATCH, then a command") else Watch(n, what)
                 }
                 "streak" -> return Streaks(rest)
+                "did" -> return Did(rest)
                 "quiet", "loud" -> return Quiet(rest, word == "quiet")
                 "done" -> return rest.lowercase().removePrefix("this ").let { if (it in DONE) Done(it) else Usage("done, then " + DONE.joinToString(", ")) }
                 // Anything else after check may be an app.

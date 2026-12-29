@@ -1012,6 +1012,38 @@ open class MainActivity : Activity() {
         }
     }
 
+    /** Marks what was done on an earlier day and forgotten. Without a day it asks which, and without a task it lists them all. */
+    private fun did(words: String) {
+        val today = LocalDate.now(); val (what, said) = Past.split(words, today); val book = Notebook(store); val all = book.tasks
+        if (what.isEmpty()) { didOn(said ?: today.minusDays(1)); return }
+        // One that was ticked for good is only looked for if nothing else fits.
+        fun named(l: List<Item>) = l.filter { Notebook.matches(it.text, what) }.let { f -> f.filter { it.text.equals(what, true) }.ifEmpty { f } }
+        val l = named(all.filter { !it.done }).ifEmpty { named(all) }
+        if (l.isEmpty()) tell("No task has $what.") else if (l.size > 1) say { o -> l.forEach { i -> o.addView(row(i.text, said?.let { Past.words(it, today) } ?: "which day?") { did(i, said) }) } } else did(l[0], said)
+    }
+
+    private fun did(i: Item, day: LocalDate?) {
+        val today = LocalDate.now(); val book = Notebook(store)
+        if (day == null) { say { o ->
+            o.addView(text("${i.text}, done on", DIM)); val now = book.tasks.firstOrNull { it.id == i.id } ?: return@say
+            for (n in 1L..7L) today.minusDays(n).let { d -> o.addView(row((if (d in now.days) "[x] " else "[ ] ") + Past.words(d, today)) { book.mark(i.id, d); did(i, null) }) }
+        }; return }
+        val on = Past.words(day, today)
+        if (day in i.days || day == today && i.ticked(today)) { tell("${i.text} is already marked as done $on."); return }
+        if (day == today) book.tick(i.id) else book.mark(i.id, day)
+        say { o -> o.addView(row("${i.text} done $on" + (book.tasks.firstOrNull { it.id == i.id }?.reached(today)?.let { ", $it" } ?: ""), "undo") { book.restore(listOf(i)); tell("${i.text} put back") }) }
+    }
+
+    /** What was done on [day], and what else could have been. */
+    private fun didOn(day: LocalDate) {
+        val today = LocalDate.now(); val book = Notebook(store); val l = book.tasks.filter { !it.done || day in it.days }
+        if (l.isEmpty()) tell("No tasks to mark.") else say { o ->
+            o.addView(text("done ${Past.words(day, today)}? Tap to mark.", DIM))
+            l.forEach { i -> val done = day in i.days; o.addView(row((if (done) "[x] " else "[ ] ") + i.short(today)) { if (day == today) book.tick(i.id) else book.mark(i.id, day); didOn(day) }.paint(if (done) DIM else 0)) }
+        }
+        keepFresh({ Notebook(store).tasks }, book.tasks) { didOn(day) }
+    }
+
     /** The weekly review. */
     private fun review() {
         val now = LocalDateTime.now(); val w = Week(Notebook(store).items, now)
@@ -1193,6 +1225,7 @@ open class MainActivity : Activity() {
             Cmd.Checked -> { Check.mark(this); tell("task list checked") }
             is Cmd.Check -> { checkAt(c.minute); if (c.minute < 0) tell("No morning check any more.") else tell("morning check at ${Check.words(c.minute)} each day") }
             is Cmd.Streaks -> streaks(c.words)
+            is Cmd.Did -> did(c.words)
             Cmd.Review -> review()
             Cmd.Palace -> palace()
             is Cmd.Quiet -> if (c.app.isEmpty()) quietApps() else quiet(c.app, c.on)
@@ -1444,6 +1477,8 @@ open class MainActivity : Activity() {
             task <text> 5 times a week   on any days
             search <words>       notes and tasks
             done, done week      what you ticked
+            did gym yesterday    if you forgot to tick it, also did gym fri
+            did, did gym         choose what, or which day
             checked              marks the list as checked today
             check 7am, check off when to ask for that
             week                 weekly review: done, overdue, next

@@ -28,6 +28,9 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0, val target: In
         return generateSequence(1L) { it + 1 }.map { from.copy(at = step(from.at, it)) }.first { it.at > after && !it.late(now) && fits(it.at) }
     }
 
+    /** When it is due again after being done on [day], however long ago that was. Unlike [next], never on that same day. */
+    fun after(due: Due, slot: Due?, day: LocalDate) = if (target > 0) next(due, slot, day.atStartOfDay()) else next(due, slot, day.plusDays(1).atStartOfDay())
+
     /** The days it falls on, counted from [day]: the last one up to [from], and every one after that until the second after [to]. */
     fun around(day: LocalDate, from: LocalDate, to: LocalDate): List<LocalDate> {
         val start = day.atStartOfDay(); fun all(by: Int) = generateSequence(if (by > 0) 0L else -1L) { it + by }.map { step(start, it) }.filter { fits(it) }.map { it.toLocalDate() }
@@ -114,7 +117,7 @@ data class Repeat(val n: Int, val unit: String, val day: Int = 0, val target: In
 
 /** What was typed for a task: its words, when it is due, and how often. */
 data class Plan(val text: String, val due: Due?, val repeat: Repeat?) {
-    fun words(now: LocalDateTime) = if (repeat != null && repeat.target > 0) repeat.words else listOfNotNull(due?.words(now), repeat?.words).joinToString(", ")
+    fun words(now: LocalDateTime) = if (repeat != null && repeat.target > 0) repeat.words else listOfNotNull(repeat?.words, due?.words(now)).joinToString(", ")
 
     companion object {
         /** Splits "timesheet every fri 3pm". The timing has to come last, and anything unclear stays in the task. */
@@ -159,4 +162,17 @@ data class Plan(val text: String, val due: Due?, val repeat: Repeat?) {
         /** Reads a timing that is all of [s]. */
         fun typed(s: String, now: LocalDateTime): Plan? = Repeat.targeted("x $s", now)?.takeIf { it.text == "x" }?.copy(text = "") ?: if (Regex("\\bevery\\b", RegexOption.IGNORE_CASE).containsMatchIn(s)) split("x $s", now).takeIf { it.text == "x" && it.repeat != null } else Due.typed(s, now)?.let { Plan("", it, null) }
     }
+}
+
+/** Reads which day before today was meant, for marking off what was forgotten. */
+object Past {
+    private val WEEK = listOf("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+    private val DAY = Regex("(?:(.*?\\S) )?(?:(?:on|last) )?(today|yesterday|(\\d{1,2}) days? ago|(mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?)", RegexOption.IGNORE_CASE)
+    /** Splits "gym fri" into its words and the last Friday before [today]. Without a day at the end that is null. */
+    fun split(s: String, today: LocalDate): Pair<String, LocalDate?> {
+        val t = s.trim().replace(Regex("\\s+"), " "); val g = DAY.matchEntire(t)?.groupValues ?: return t to null; val w = g[2].lowercase()
+        val back = if (w == "today") 0 else if (w == "yesterday") 1 else if (g[3].isNotEmpty()) g[3].toInt() else Math.floorMod(today.dayOfWeek.value - 2 - WEEK.indexOf(w.take(3)), 7) + 1
+        return g[1].removeSuffix(",") to today.minusDays(back.toLong())
+    }
+    fun words(d: LocalDate, today: LocalDate) = when (d) { today -> "today"; today.minusDays(1) -> "yesterday"; else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")).lowercase() }
 }

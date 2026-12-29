@@ -87,6 +87,20 @@ A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:
 
 `ticks.json` has examples for ticking, and `clears.json` for clearing: the item before, and after, without `changed`. `done` in `ticks.json` is given where it was `true` before, and `ticked` is how the task shows after.
 
+**Marking an earlier day.** From 1.21.0 a task can be ticked for a day before today, when that was forgotten. It uses the details above and adds none. An app that doesn't know this reads the result as if it was ticked on the day.
+
+- The day goes into `finished` in order, after any that are the same.
+- **One that doesn't repeat** gets `done` as `true`. If it was ticked already, its latest day is taken away first, so this moves it to the other day.
+- **A repeating one that was ticked on no later day** counts as ticked then, if `slot` or `due`, whichever is first, is on that day or before it. `due` becomes the next time, `slot` is taken away and `last` is written with that day. The next time here is the first one after both `slot` and `due` that is on a later day than the one marked. It may be overdue, since the days between were not marked. With a target it is the last day of the week or month after the marked day's.
+- **If it wasn't due yet by then**, it counts as early in the same way, but only if it was ticked on or after the last day it fell on, up to the marked one. Otherwise the marked day was for that earlier time: only `finished` changes. With a target, only `finished` changes.
+- **If it was ticked on a later day too**, only `finished` changes, with one exception, which targets don't have. If the day in `last` is later than the marked one, and the `due` or `slot` in `last` isn't, then that later tick was for a time that is now done. The `due` in `last` becomes the next time after the marked day, and the `slot` in it is taken away. If that next time is not after the day in `last`, the later tick was for it, and `due` becomes the next time after the day in `last`.
+- **Taking a marked day away** takes it out of `finished`, every time it is there. If it is the day in `last`, `due` and `slot` come back from `last`, and `last` is taken away. One that doesn't repeat gets `done` as `false`, if it was its latest day.
+- Today is ticked as usual, and later days can't be marked.
+
+`earlier.json` has examples: `day` is the one marked, or taken away if it was there.
+
+**Showing how it repeats.** The words come before when it is due, where a target has its progress: `every fri, due today` and `every day, next tomorrow`, as `3/5 this week` does. In short lists they come after the task: `sweep, every day`, as `gym 3/5` does.
+
 **Streaks.** `streak <words>` says how many times in a row a repeating task was done. It is worked out from `finished` and the days that count as done above, and nothing new is written down.
 
 - The days it falls on are counted both ways from `slot`, or from `due` without one, by the `repeat` it has now. Times of day don't matter. Each such day has a stretch that lasts until the day before the next one.

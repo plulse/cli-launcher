@@ -70,7 +70,7 @@ class StreakTest : Screen() {
     @Test fun weekOnScreen() {
         assertEquals(listOf("nothing", "nothing", "nothing"), type("week").lines().filter { it == "nothing" }); val book = Notebook(Store(app)); gym(book); val today = LocalDate.now()
         book.add(false, "rego", Due(today.minusDays(3).atStartOfDay(), false)); book.add(false, "toolbox talk", Due(today.plusDays(2).atTime(7, 0), true)); book.add(false, "far off", Due(today.plusDays(7).atStartOfDay(), false)); book.tick(book.add(false, listOf(Plan("order plate", null, null))).single())
-        type("week"); shot("week"); val t = texts(); assertTrue("$t", t.containsAll(listOf("done in the last 7 days", "[x] gym, 5 times", "[x] order plate", "overdue", "[ ] rego", "due in the next 7 days", "[ ] gym", "yesterday", "[ ] toolbox talk"))); assertFalse("[ ] far off" in t)
+        type("week"); shot("week"); val t = texts(); assertTrue("$t", t.containsAll(listOf("done in the last 7 days", "[x] gym, 5 times", "[x] order plate", "overdue", "[ ] rego", "due in the next 7 days", "[ ] gym", "every day, yesterday", "[ ] toolbox talk"))); assertFalse("[ ] far off" in t)
         tap("copy"); val c = app.getSystemService(android.content.ClipboardManager::class.java).primaryClip!!.getItemAt(0).text.toString(); assertTrue(c, c.startsWith("done in the last 7 days\n[x] gym, 5 times\n[x] order plate\n\noverdue\n[ ] rego, "))
         type("week"); tap("[ ] rego"); assertEquals("notes", a.sideOpen)
     }

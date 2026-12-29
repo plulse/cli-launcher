@@ -179,16 +179,19 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
     private var undo: Pair<String, () -> Unit>? = null
     /** The box is asking when the task being changed is due. */
     private var dating = false
+    /** The days before today are showing, to mark the task being changed as done on. */
+    private var past = false
     private var only: String? = null
     /** Words from the prompt. Only what has them all is shown. */
     private var search: String? = null
     private val tools = LinearLayout(a)
+    private val days = a.column()
 
     init {
         addView(ScrollView(a).apply { isVerticalScrollBarEnabled = false; addView(list) }, LayoutParams(MATCH, 0, 1f))
         addView(a.line())
         addView(LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL; addView(a.text("> ")); addView(box, LayoutParams(0, WRAP, 1f)) })
-        addView(tools); addView(kinds)
+        addView(days); addView(tools); addView(kinds)
     }
 
     override fun opened() = Sync.look(a)
@@ -201,7 +204,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         val type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES or InputType.TYPE_TEXT_FLAG_AUTO_CORRECT or if (on) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0
         if (box.inputType != type) { box.inputType = type; box.setHorizontallyScrolling(false); box.maxLines = if (on) 8 else 4 }
     }
-    private fun stop() { editing = null; dating = false; box.setText(""); lines(false) }
+    private fun stop() { editing = null; dating = false; past = false; box.setText(""); lines(false) }
 
     private fun setDue(id: String) {
         val s = box.text.toString().trim(); val now = LocalDateTime.now()
@@ -222,7 +225,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         refresh()
     }
 
-    private fun edit(i: Item) { editing = i.id; dating = false; undo = null; lines(i.note); box.setText(i.text); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
+    private fun edit(i: Item) { editing = i.id; dating = false; past = false; undo = null; lines(i.note); box.setText(i.text); box.setSelection(box.length()); a.showKeyboard(box); refresh() }
 
     private fun remove(what: String, l: List<Item>, done: Boolean = false) {
         l.map { it.id }.let { if (done) book.clear(it) else book.delete(it) }; if (l.any { it.id == editing }) stop()
@@ -240,7 +243,7 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
     }
 
     override fun refresh() {
-        list.removeAllViews(); kinds.removeAllViews(); tools.removeAllViews()
+        list.removeAllViews(); kinds.removeAllViews(); tools.removeAllViews(); days.removeAllViews()
         val all = book.tasks; val every = book.notes; val now = LocalDateTime.now()
         val tags = (all.filter { !it.done } + every).flatMap { Notebook.tags(it.text) }.toSortedSet(); if (only != null && only !in tags) only = null
         fun shows(i: Item) = (only == null || only in Notebook.tags(i.text)) && search.let { it == null || Notebook.matches(i.text, it) }
@@ -259,7 +262,9 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         if (tasks.isEmpty()) list.addView(a.text(none ?: "Nothing to do.").apply { setPadding(a.dp(8), a.dp(8), 0, a.dp(8)) })
         tasks.forEach { t ->
             val due = t.due?.takeIf { !t.done }; val ticked = t.ticked(now.toLocalDate()); val shown = t.due(now.toLocalDate()); val colour = store.colour(t, now)
-            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + (t.reached(now.toLocalDate())?.let { r -> r + if (t.slot != null || !ticked && !shown!!.at.toLocalDate().isAfter(now.toLocalDate())) ", " + shown!!.words(now) else "" } ?: Plan("", due, t.repeat).words(now).let { if (ticked) "next " + it.removePrefix("due ") else it }), ForegroundColorSpan(if (colour != 0) colour else if (shown!!.late(now)) HI else DIM), 0)
+            val words = if (due == null) t.text else SpannableStringBuilder(t.text).append("\n    " + (t.reached(now.toLocalDate())?.let { r -> r + if (t.slot != null || !ticked && !shown!!.at.toLocalDate().isAfter(now.toLocalDate())) ", " + shown!!.words(now) else "" } ?: ((t.repeat?.let { "${it.words}, " } ?: "") + due.words(now).let { if (ticked) "next " + it.removePrefix("due ") else it })), ForegroundColorSpan(if (colour != 0) colour else if (shown!!.late(now)) HI else DIM), 0)
+                // A long line goes on under its start.
+                .apply { setSpan(android.text.style.LeadingMarginSpan.Standard(0, box.paint.measureText("    ").times(15f / 16).toInt()), t.text.length + 1, length, 0) }
             list.addView(line(mark(t, if (ticked) "[x] " else "[ ] "), words, if (ticked) DIM else if (colour != 0) colour else FG, {
                 stop(); val next = book.tick(t.id)
                 undo = next?.let { "done, $it" to { book.restore(listOf(t)); undo = null; refresh() } }
@@ -281,9 +286,14 @@ class NotesSide(a: MainActivity, private val store: Store, picture: ImageView) :
         // It only moves among its own kind: past a pinned or a ticked one it would spring back.
         val near = (if (i.note) notes else tasks).filter { it.pinned == i.pinned && it.ticked(now.toLocalDate()) == i.ticked(now.toLocalDate()) }; val at = near.indexOfFirst { it.id == e }
         fun move(by: Int) { book.move(near, at, at + by); refresh() }
-        fill(tools, listOfNotNull(if (i.note) null else a.button("due", dating) { dating = !dating; box.setText(if (dating) "" else i.text); box.setSelection(box.length()); refresh() },
+        fill(tools, listOfNotNull(if (i.note) null else a.button("due", dating) { dating = !dating; box.setText(if (dating) "" else i.text); box.setSelection(box.length()); refresh() }, if (i.note) null else a.button("did", past) { past = !past; refresh() },
             a.button(if (i.pinned) "unpin" else "pin") { book.pin(i.id); refresh() }, a.button("up") { move(-1) }, a.button("down") { move(1) }))
         tools.setPadding(0, 0, 0, a.dp(6))
+        if (past) {
+            days.addView(a.text("done on, for a day you forgot to tick:", DIM, 13f)); val today = now.toLocalDate(); val on = i.days.toSet(); val name = java.time.format.DateTimeFormatter.ofPattern("EEE\nd")
+            days.addView(LinearLayout(a).also { l -> fill(l, (7L downTo 1L).map { today.minusDays(it) }.map { d -> a.button(d.format(name).lowercase(), d in on) { undo = null; book.mark(i.id, d); refresh() }.apply { textSize = 13f; setPadding(0, 0, 0, 0); contentDescription = (if (d in on) "done " else "not done ") + Past.words(d, today) } }) })
+            days.setPadding(0, 0, 0, a.dp(6))
+        } else days.setPadding(0, 0, 0, 0)
     }
 }
 

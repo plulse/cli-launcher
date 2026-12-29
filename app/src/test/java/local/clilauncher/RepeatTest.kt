@@ -24,7 +24,7 @@ class RepeatTest : Screen() {
             "gym every mon wed fri 2pm" to "gym|2026-12-25T14:00|mon wed fri", "gym every Mon, Wed and Fri at 9am" to "gym|2026-12-28T09:00|mon wed fri", "bins every tuesday & thursday" to "bins|2026-12-29|tue thu", "toolbox every mon to thu 7am" to "toolbox|2026-12-28T07:00|mon tue wed thu",
             "prestart every mon-fri" to "prestart|2026-12-25|weekday", "x every sat to mon" to "x|2026-12-26|mon sat sun", "x every mon mon" to "x|2026-12-28|1 week", "x every fri mon" to "x|2026-12-25|mon fri", "x every mon to sun" to "x|2026-12-25|1 day").forEach { (q, a) -> assertEquals(a, s(q)) }
         listOf("check every weld", "every fri 3pm", "test every 3 beams", "bolt every 300", "read every 0 days", "look at every", "check every mon wed weld").forEach { assertEquals("$it||", s(it)) }
-        assertEquals("due today 15:00, every week", Plan.split("a every fri 3pm", now).words(now)); listOf("wed mon", "mon mon", "mon", "mon  wed", "mon tue wed thu fri sat sun", "mon,wed").forEach { assertNull(it, Repeat.read(it)) }; assertEquals("every mon wed", Repeat.read("mon wed")!!.words); assertEquals("every 2 years", Repeat(24, "month", 1).words); assertNull(Plan.typed("every thing", now)); assertEquals("1 week", Plan.typed("fri 2pm every week", now)!!.repeat.toString())
+        assertEquals("every week, due today 15:00", Plan.split("a every fri 3pm", now).words(now)); listOf("wed mon", "mon mon", "mon", "mon  wed", "mon tue wed thu fri sat sun", "mon,wed").forEach { assertNull(it, Repeat.read(it)) }; assertEquals("every mon wed", Repeat.read("mon wed")!!.words); assertEquals("every 2 years", Repeat(24, "month", 1).words); assertNull(Plan.typed("every thing", now)); assertEquals("1 week", Plan.typed("fri 2pm every week", now)!!.repeat.toString())
     }
 
     @Test fun timesAWeek() {
@@ -44,11 +44,11 @@ class RepeatTest : Screen() {
     }
 
     @Test fun tickingMovesItOn() {
-        val today = LocalDate.now(); assertTrue(type("task sweep #shop every day").endsWith("task added: sweep #shop, due today, every day")); type("tasks"); shot("repeat")
-        tap("[ ] sweep #shop\n    due today, every day"); assertEquals(today.plusDays(1).toString(), book.tasks.single().due.toString()); assertTrue("not ticked", !book.tasks.single().done); assertTrue("${texts()}", "done, next tomorrow" in texts()); shot("repeat-done")
-        val ticked = "[x] sweep #shop\n    next tomorrow, every day"; tap(ticked); assertEquals("a second tap unticks it", today.toString(), book.tasks.single().due.toString()); tap("[ ] sweep #shop\n    due today, every day"); assertTrue(ticked in texts()); assertTrue("it is not cleared away", "clear ticked" !in texts())
+        val today = LocalDate.now(); assertTrue(type("task sweep #shop every day").endsWith("task added: sweep #shop, every day, due today")); type("tasks"); shot("repeat")
+        tap("[ ] sweep #shop\n    every day, due today"); assertEquals(today.plusDays(1).toString(), book.tasks.single().due.toString()); assertTrue("not ticked", !book.tasks.single().done); assertTrue("${texts()}", "done, next tomorrow" in texts()); shot("repeat-done")
+        val ticked = "[x] sweep #shop\n    every day, next tomorrow"; tap(ticked); assertEquals("a second tap unticks it", today.toString(), book.tasks.single().due.toString()); tap("[ ] sweep #shop\n    every day, due today"); assertTrue(ticked in texts()); assertTrue("it is not cleared away", "clear ticked" !in texts())
         tap("undo"); val t = book.tasks.single(); assertEquals(today.toString(), t.due.toString())
-        target("[ ] sweep #shop\n    due today, every day").performLongClick(); settle(); tap("due"); val box = a.findViewById<EditText>(R.id.jot); assertEquals("move just this one, or none", box.hint); box.setText("tomorrow 9am"); tap("save")
+        target("[ ] sweep #shop\n    every day, due today").performLongClick(); settle(); tap("due"); val box = a.findViewById<EditText>(R.id.jot); assertEquals("move just this one, or none", box.hint); box.setText("tomorrow 9am"); tap("save")
         assertEquals(today.toString(), book.tasks.single().slot.toString()); assertEquals("1 day", book.tasks.single().repeat.toString()); book.due(t.id, Due(today.atStartOfDay(), false)); assertNull("moved back", book.tasks.single().slot)
         book.plan(t.id, null, null); assertEquals("", book.tasks.single().extra); book.tick(t.id); assertTrue(book.tasks.single().done)
     }
