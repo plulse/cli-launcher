@@ -1,3 +1,6 @@
+## 1.21.0 (build 30), 2026-12-29
+Mark off a task on a day you forgot to: hold it in the task list, press did and tap one of the last 7 days, or type did gym yesterday or did gym fri. did gym asks which day, and did alone lists your tasks for yesterday. It counts as done on that day in streaks, targets and the weekly review. How often a task repeats now comes first, such as every day, due today, where a target shows 3/5 this week, and also shows in short lists.
+
 ## 1.20.0 (build 29), 2026-12-28
 A mind palace: type palace, or hold the > of the prompt, and fall into a wireframe world. Walk with a tap or the joystick, dig rooms, and place notes, tasks, photos, links and words in them. Hang pictures on the walls. Your open tasks are crates on the bench and your streaks grow in the garden. The gate leads to a street where each folder of the phone is a building. backup in there keeps the palace in a file of its own, such as in Filen, which saves itself after you leave, and loads a palace saved in the browser. Tasks that are overdue are now red and today's are yellow, which can be switched off under options > home > task colours.
 
