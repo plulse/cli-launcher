@@ -16,8 +16,8 @@
     "resources": {
       "media": [
         { "type": "font", "name": "HACK_60", "file": "hack.ttf", "characterRegex": "[0-9:]" },
-        { "type": "font", "name": "HACK_18", "file": "hack.ttf", "characterRegex": "[ -~]" },
-        { "type": "font", "name": "HACK_14", "file": "hack.ttf", "characterRegex": "[ -~]" }
+        { "type": "font", "name": "REGULAR_18", "file": "hack_regular.ttf", "characterRegex": "[ -~]" },
+        { "type": "font", "name": "REGULAR_14", "file": "hack_regular.ttf", "characterRegex": "[ -~]" }
       ]
     }
   }

@@ -18,7 +18,7 @@ cli_watch = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli_w
 NOW, UTC = cli_watch.NOW, cli_watch.UTC  # Wednesday 4 March 2026, 10:08
 STEPS, HEALTH, HEART = 0, 12, 13  # Not in libpebble2, but in pebble-tool's emucontrol.py
 # Where things are: left, top, right, bottom.
-CLOCK, DATE, HALF, STEP_ROW, PULSE_ROW, POWER_ROW, PROMPT = (0, 36, 200, 92), (0, 96, 130, 126), (150, 96, 200, 126), (56, 131, 200, 150), (56, 152, 200, 171), (56, 173, 200, 192), (0, 196, 200, 220)
+CLOCK, HALF, DATE, STEP_BOX, PULSE_BOX, POWER_BOX, PROMPT = (6, 20, 194, 76), (6, 78, 50, 100), (58, 78, 194, 100), (6, 124, 94, 148), (106, 124, 194, 148), (6, 172, 194, 194), (0, 200, 200, 226)
 YELLOW = (255, 255, 85)
 
 
@@ -42,7 +42,7 @@ class Face(cli_watch.Watch):
 def part(picture, box): return picture.crop(box).tobytes()
 def changed(before, after, *boxes):
     """Exactly these parts changed, and no other."""
-    for box in (CLOCK, DATE, HALF, STEP_ROW, PULSE_ROW, POWER_ROW, PROMPT):
+    for box in (CLOCK, HALF, DATE, STEP_BOX, PULSE_BOX, POWER_BOX, PROMPT):
         assert (part(before, box) != part(after, box)) == (box in boxes), f'{box} should {"" if box in boxes else "not "}have changed'
 def colours(picture, box): return {c for _, c in picture.crop(box).convert('RGB').getcolors()}
 
@@ -52,15 +52,15 @@ def looks(shots, pbw):
     try:
         w.tell(QemuTimeFormat(is_24_hour=True)); w.tell(QemuBattery(percent=80, charging=False)); w.steps(6214)
         w.install(pbw); normal = w.shot('no-pulse')
-        w.tell(QemuBattery(percent=20, charging=False)); low = w.until('low', normal, POWER_ROW)
-        assert YELLOW in colours(low, POWER_ROW), 'low power should be yellow'
-        w.tell(QemuBattery(percent=20, charging=True)); assert YELLOW not in colours(charging := w.until('charging', low, POWER_ROW), POWER_ROW)
-        w.tell(QemuBattery(percent=100, charging=False)); w.until('full', charging, POWER_ROW)
+        w.tell(QemuBattery(percent=20, charging=False)); low = w.until('low', normal, POWER_BOX)
+        assert YELLOW in colours(low, POWER_BOX), 'low power should be yellow'
+        w.tell(QemuBattery(percent=20, charging=True)); assert YELLOW not in colours(charging := w.until('charging', low, POWER_BOX), POWER_BOX)
+        w.tell(QemuBattery(percent=100, charging=False)); w.until('full', charging, POWER_BOX)
         w.tell(QemuBattery(percent=80, charging=False)); w.until('again', normal)
         w.tell(QemuTimelinePeek(enabled=True), 1.5); w.shot('timeline')
         w.tell(QemuTimelinePeek(enabled=False), 1.5); w.until('back', normal)
         # The minute turns by itself, and at midnight so does the day.
-        w.steps(0); w.clock(NOW + 13 * 3600 + 51 * 60 + 48); evening = w.until('evening', normal, CLOCK, STEP_ROW)
+        w.steps(0); w.clock(NOW + 13 * 3600 + 51 * 60 + 48); evening = w.until('evening', normal, CLOCK, STEP_BOX)
         midnight = w.until('midnight', evening, CLOCK, DATE, seconds=20)
         w.tell(QemuTimeFormat(is_24_hour=False)); w.clock(NOW + 3 * 3600); afternoon = w.until('afternoon', midnight, CLOCK, DATE, HALF)
         w.clock(NOW + 7 * 86400 + 14 * 3600 + 20 * 60); w.until('after-midnight', afternoon, CLOCK, DATE, HALF)
@@ -76,7 +76,7 @@ def pulse(shots, pbw):
         end = time.time() + 62
         while time.time() < end: w.beat(72); time.sleep(.7)
         # The pulse comes just after the minute, so the face shows it when it is next drawn. The emulator counts its own steps each minute.
-        w.steps(6214); w.tell(QemuBattery(percent=70, charging=False)); w.until('normal', before, CLOCK, PULSE_ROW, POWER_ROW)
+        w.steps(6214); w.tell(QemuBattery(percent=70, charging=False)); w.until('normal', before, CLOCK, PULSE_BOX, POWER_BOX)
     finally: w.stop()
 
 

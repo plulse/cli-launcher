@@ -9,16 +9,11 @@ void text_number(char out[16], int number) {
 }
 
 // Empty only at 0 and full only at 100, so that neither is said too early.
-void text_bar(char out[CELLS + 3], int percent) {
-  int full = (percent * CELLS + 50) / 100;
-  if (percent > 0 && full < 1) full = 1;
-  if (percent < 100 && full >= CELLS) full = CELLS - 1;
-  if (percent <= 0) full = 0;
-  if (full > CELLS) full = CELLS;
-  out[0] = '[';
-  for (int i = 0; i < CELLS; i++) out[i + 1] = i < full ? '#' : '-';
-  out[CELLS + 1] = ']';
-  out[CELLS + 2] = 0;
+int text_bar(int percent, int wide) {
+  if (percent <= 0) return 0;
+  if (percent >= 100) return wide;
+  const int full = percent * wide / 100;
+  return full < 1 ? 1 : full;
 }
 
 void text_date(char out[16], int weekday, int day, int month) {

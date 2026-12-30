@@ -41,7 +41,7 @@ Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need
 
 ### CLI Face
 
-`watch/face/` is a watch face for the same watch: the time, the date, steps, pulse and the watch's battery. The last line says when the phone is out of reach. It needs nothing from the launcher or the internet, only Pebble Health for steps and pulse. `src/c/main.c` there draws it, `text.c` makes the words, and `watch/face/test/run.sh` builds and tests it (just over a minute). It isn't part of a launcher release.
+`watch/face/` is a watch face for the same watch: the time, the date, steps, pulse and the watch's battery, in named boxes like the launcher's. The line at the bottom says when the phone is out of reach. It needs nothing from the launcher or the internet, only Pebble Health for steps and pulse. `src/c/main.c` there draws it, `text.c` makes the words, and `watch/face/test/run.sh` builds and tests it (just over a minute). It isn't part of a launcher release.
 
 ## Licence
 
