@@ -13,7 +13,10 @@ class Streak(val now: Int, val best: Int, val more: Boolean, private val goal: G
     /** For a task with a target, whose streak counts weeks or months: how far this one is, whether it was ever ticked, and how often in the week of a day. */
     class Goal(val unit: String, val reached: String, val none: Boolean, val week: ((LocalDate) -> String)?)
     val none get() = goal?.none ?: (best == 0)
-    val words get() = if (none) "not ticked yet" else "$now${goal?.let { " ${it.unit}" + if (now == 1) "" else "s" } ?: ""}${if (more) " or more" else ""} in a row, best $best${goal?.let { ", ${it.reached}" } ?: ""}"
+    val words get() = if (none) "not ticked yet" else if (goal != null && best == 0) "${goal.reached}, no full ${goal.unit} yet" else "$now${goal?.let { " ${it.unit}" + if (now == 1) "" else "s" } ?: ""}${if (more) " or more" else ""} in a row, best $best${goal?.let { ", ${it.reached}" } ?: ""}"
+
+    /** Without the best. */
+    val short get() = words.substringBefore(',')
 
     /** The last [weeks] weeks, Monday to Sunday, with a line for each. */
     fun grid(today: LocalDate, weeks: Int = 5): List<Pair<LocalDate, String>> {

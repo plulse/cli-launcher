@@ -258,7 +258,7 @@ class PalaceActivity : Activity(), PalaceHost {
     private fun name(t: Thing) = t.mark.ifEmpty { if (t.shape == "tree" && t.kind == "streak") "plant" else t.shape }
     private fun about(t: Thing): String { val i = note(t); val today = LocalDate.now(); return when {
         t.kind == "bench" -> Folders.many(crates.size, "open task")
-        t.kind == "streak" && i != null -> "${i.text}, " + (Streak.of(i, today)?.now ?: 0) + " in a row"
+        t.kind == "streak" && i != null -> "${i.text}, " + Streak.of(i, today).let { if (it != null && i.repeat!!.target > 0) it.short else "${it?.now ?: 0} in a row" }
         i != null && !i.note -> (if (i.ticked(today)) "[x] " else "[ ] ") + said(i)
         else -> words(t) } }
     private fun said(i: Item): String { val now = LocalDateTime.now(); return i.short(now.toLocalDate()) + (i.due(now.toLocalDate())?.takeIf { !i.ticked(now.toLocalDate()) }?.let { ", " + it.words(now).removePrefix("due ") } ?: "") }

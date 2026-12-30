@@ -46,6 +46,7 @@ class StreakTest : Screen() {
         for (w in 4L downTo 1L) for (n in listOf(0L, 1L, 3L, 4L, 6L)) if (w != 3L || n != 6L) book.tick(gym, monday.minusWeeks(w).plusDays(n).atTime(18, 0)); book.tick(gym)
         back(); settle(); val s = type("streak gym"); shot("target-streak"); assertTrue(s, s.startsWith("gym, 5 times a week\n2 weeks in a row, best 2, 1/5 this week\n")); assertTrue(s, "x x . x x . .  4/5" in s)
         type("streak"); shot("target-streaks"); assertTrue("${texts()}", texts().containsAll(listOf("gym", "2 weeks in a row", "stretch", "not ticked yet", "1 week in a row")))
+        book.tick(book.tasks.first { it.text == "stretch" }.id); type("streak"); shot("target-first"); assertTrue("${texts()}", "1/3 this month" in texts()); assertTrue(type("streak stretch").startsWith("stretch, 3 times a month\n1/3 this month, no full month yet\n"))
         type("week"); shot("target-week"); assertFalse("[ ] overdue" in texts())
     }
 

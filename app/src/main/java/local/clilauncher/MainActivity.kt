@@ -999,7 +999,7 @@ open class MainActivity : Activity() {
         val named = all.filter { Notebook.matches(it.text, words) }.let { l -> l.filter { it.text.equals(words, true) }.ifEmpty { l } }
         val l = named.mapNotNull { i -> Streak.of(i, today)?.let { i to it } }
         if (l.size == 1) streak(l[0].first, l[0].second, today)
-        else if (l.isNotEmpty()) say { o -> l.forEach { (i, s) -> o.addView(row(i.text, s.words.substringBefore(',')) { streak(i, s, today) }) } }
+        else if (l.isNotEmpty()) say { o -> l.forEach { (i, s) -> o.addView(row(i.text, s.short) { streak(i, s, today) }) } }
         else tell(if (named.isNotEmpty() && words.isNotEmpty()) "${named[0].text} doesn't repeat, so it has no streak." else if (words.isEmpty() || all.none { it.repeat != null }) "No task repeats yet. Type task <what> every mon wed fri." else "No repeating task has $words.")
         keepFresh({ Notebook(store).tasks }, Notebook(store).tasks) { streaks(words) }
     }
