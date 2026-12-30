@@ -39,6 +39,10 @@ Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need
 - `watch/test/run.sh` builds and tests it on Pebble's emulator, and saves pictures to `watch/build/shots`. GitHub does the same (`watch.yml`) when something in `watch/` changes.
 - Each release of the launcher has the watch app as a second file, `cli-watch-0.1.0.pbw`. Open it on the phone with the Pebble app.
 
+### CLI Face
+
+`watch/face/` is a watch face for the same watch: the time, the date, steps, pulse and the watch's battery. The last line says when the phone is out of reach. It needs nothing from the launcher or the internet, only Pebble Health for steps and pulse. `src/c/main.c` there draws it, `text.c` makes the words, and `watch/face/test/run.sh` builds and tests it (just over a minute). It isn't part of a launcher release.
+
 ## Licence
 
 The code here is under the MIT licence, see `LICENSE.md`. Other people's parts keep their own, and the launcher shows those of its own parts under options > licences:

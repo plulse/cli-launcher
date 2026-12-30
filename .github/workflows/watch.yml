@@ -1,4 +1,5 @@
-# Builds CLI Watch and uses it on Pebble's emulator. A release runs it too, and publishes the app it made.
+# Builds CLI Watch and CLI Face, its watch face, and uses each on Pebble's emulator, side by side.
+# A release runs it too, and publishes the CLI Watch it made, but not CLI Face.
 name: Watch
 on:
   push:
@@ -13,6 +14,12 @@ jobs:
   watch:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: watch, folder: watch }
+          - { name: watch-face, folder: watch/face }
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -25,15 +32,15 @@ jobs:
           uv tool install --quiet --python 3.13 pebble-tool==5.5.1
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/pebble" sdk install 4.44 > sdk.txt 2>&1 || { tail -40 sdk.txt; exit 1; }
-      - run: watch/test/run.sh
+      - run: ${{ matrix.folder }}/test/run.sh
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: watch-pictures
-          path: watch/build/shots
+          name: ${{ matrix.name }}-pictures
+          path: ${{ matrix.folder }}/build/shots
           if-no-files-found: ignore
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: watch
-          path: watch/build/cli-watch-*.pbw
+          name: ${{ matrix.name }}
+          path: ${{ matrix.folder }}/build/cli-*.pbw
           if-no-files-found: error
