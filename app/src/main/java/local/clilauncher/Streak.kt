@@ -1,7 +1,9 @@
 package local.clilauncher
 
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 // The rules are in notes-format/, under Streaks and Weekly review. No Android in this file.
@@ -27,8 +29,10 @@ class Streak(val now: Int, val best: Int, val more: Boolean, private val goal: G
             val on = r.around((i.slot ?: i.due)!!.at.toLocalDate(), days.firstOrNull() ?: today, today)
             val full = BooleanArray(on.size); fun at(d: LocalDate) = on.indexOfLast { it <= d }
             // A second tick before the next one is due counts for that one.
-            for (d in days) at(d).let { k -> if (!full[k]) full[k] = true else full[k + 1] = true }
-            val here = at(today); val first = days.firstOrNull()?.let { at(it) } ?: on.size
+            // So does the first one since the task was made, if the day before it is older than the task.
+            val made = Instant.ofEpochMilli(i.made).atZone(ZoneId.systemDefault()).toLocalDate(); val early = days.firstOrNull { it >= made }?.takeIf { on[at(it)] < made }
+            for (d in days) at(d).let { k -> if (!full[k] && d != early) full[k] = true else full[k + 1] = true }
+            val here = at(today); val first = full.indexOf(true).takeIf { it >= 0 } ?: on.size
             var end = if (full[here + 1]) here + 1 else if (full[here]) here else here - 1
             var now = 0; while (end >= 0 && full[end]) { now++; end-- }
             var best = 0; var run = 0; for (f in full) { run = if (f) run + 1 else 0; best = maxOf(best, run) }

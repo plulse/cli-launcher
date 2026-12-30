@@ -105,13 +105,14 @@ A detail of the wrong type or form, such as `"true"`, `"15"` or `"2027-01-05T14:
 
 - The days it falls on are counted both ways from `slot`, or from `due` without one, by the `repeat` it has now. Times of day don't matter. Each such day has a stretch that lasts until the day before the next one.
 - Each day it was ticked, taken once and in order, fills the stretch it is in. If that one is filled already, it fills the next one, because it was done early.
+- The first day it was ticked, not counting days before the one in `made`, also fills the next one if the stretch it is in starts before the day in `made`. The task wasn't there yet then, so it was done early. `made` is taken as a day by the clock of the device.
 - The streak is the number of filled stretches in a row up to now. The one that today is in breaks nothing while it is still open. `best` is the longest there has been.
 - With 100 days in `finished` and a streak that reaches the first of them, it says `100 or more in a row`, since older days are not kept.
 - The answer is `4 in a row, best 9`, or `not ticked yet`. Under it are the last five weeks, Monday to Sunday: `x` for a day it was ticked, `-` for a day it fell on whose stretch passed empty, though not before the first tick, `o` for the one still to do, if `due` is not after today, and `.` for the rest.
 - **With a target** the streak counts the weeks or months in a row that reached it. This one counts once it has, and breaks nothing before that. The answer is `4 weeks in a row, best 9, 3/5 this week`, with `1 week` or `1 month` for one, or `not ticked yet`. The five weeks have only `x` and `.`, and with a weekly target each line ends with two spaces and how far that week got, such as `  3/5`. With exactly 100 days in `finished`, or 400 or more, the oldest may be gone. So if the streak reaches the first week or month in it, or the one after, it says `14 weeks or more in a row`.
-- Words are looked for as in `search`, among tasks that are not ticked for good. One with exactly those words wins. With several, list them. `streak` alone lists every repeating task.
+- Words are looked for as in `search`, among tasks that are not ticked for good. One with exactly those words wins. With several, list them. `streak` alone lists every repeating task, and `streaks` is the same word.
 
-`streaks.json` has examples: `words` is the answer and `weeks` the five lines.
+`streaks.json` has examples: `words` is the answer and `weeks` the five lines. `made`, where it is given, is the day the task was made, and otherwise that was long before.
 
 **Weekly review.** `week` shows three lists: `done in the last 7 days`, `overdue` and `due in the next 7 days`. Both sevens count today. An empty list says `nothing`.
 

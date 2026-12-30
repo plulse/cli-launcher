@@ -211,7 +211,7 @@ sealed interface Cmd {
                 "lists", "list" -> return Lists
                 "search" -> return Usage("search <words>")
                 "done" -> return Done("today")
-                "streak" -> return Streaks("")
+                "streak", "streaks" -> return Streaks("")
                 "did" -> return Did("")
                 "week" -> return Review
                 "quiet", "loud" -> return Quiet("", word == "quiet")
@@ -275,7 +275,7 @@ sealed interface Cmd {
                     val what = rest.substringAfter(' ', "").trim().lowercase()
                     return if (n !in 1..WATCH || what.isEmpty()) Usage("watch 1 to $WATCH, then a command") else Watch(n, what)
                 }
-                "streak" -> return Streaks(rest)
+                "streak", "streaks" -> return Streaks(rest)
                 "did" -> return Did(rest)
                 "quiet", "loud" -> return Quiet(rest, word == "quiet")
                 "done" -> return rest.lowercase().removePrefix("this ").let { if (it in DONE) Done(it) else Usage("done, then " + DONE.joinToString(", ")) }

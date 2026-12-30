@@ -9,13 +9,16 @@ import org.junit.Test
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 class StreakTest : Screen() {
     private fun all(name: String) = JSONArray(File("../notes-format/$name.json").readText()).let { a -> List(a.length()) { a.getJSONObject(it) } }
     private fun strings(a: JSONArray) = List(a.length()) { a.getString(it) }
 
     @Test fun sharedStreaks() = all("streaks").forEach { c ->
-        val name = c.getString("name"); val today = LocalDate.parse(c.getString("today")); val s = Streak.of(Item("a", false, "a", false, 1, 1, false, c.getJSONObject("task").toString()), today)!!
+        val name = c.getString("name"); val today = LocalDate.parse(c.getString("today"))
+        val made = if (c.has("made")) LocalDate.parse(c.getString("made")).atTime(12, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() else 1L
+        val s = Streak.of(Item("a", false, "a", false, made, 1, false, c.getJSONObject("task").toString()), today)!!
         assertEquals(name, c.getString("words"), s.words); assertEquals(name, strings(c.getJSONArray("weeks")), s.grid(today).map { it.second })
     }
 
@@ -64,7 +67,7 @@ class StreakTest : Screen() {
         assertEquals("order plate doesn't repeat, so it has no streak.", type("streak plate")); assertEquals("No repeating task has swim.", type("streak swim"))
         book.add(false, listOf(Plan("gym bag wash", Due(LocalDate.now().plusDays(2).atStartOfDay(), false), Repeat(1, "week"))))
         type("streak"); shot("streaks"); assertTrue("${texts()}", texts().containsAll(listOf("gym", "4 in a row", "gym bag wash", "not ticked yet"))); tap("gym bag wash"); assertEquals("gym bag wash, every week\nnot ticked yet", a.answer)
-        assertTrue("the whole name wins", type("streak Gym").startsWith("gym, every day"))
+        assertTrue("the whole name wins", type("streak Gym").startsWith("gym, every day")); assertEquals(type("streak gym"), type("streaks gym"))
     }
 
     @Test fun weekOnScreen() {
