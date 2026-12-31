@@ -1,5 +1,5 @@
 // Runs in the Pebble app on the phone. It opens the settings page, remembers the choice, and tells the watch that and the weather.
-// Without a town, or without a weather panel, nothing goes online.
+// Without a town or "where I am", or without a weather panel, nothing goes online.
 var page = require('./page'), weather = require('./weather');
 
 function kept() { try { return page.checked(JSON.parse(localStorage.getItem('settings'))) || page.FIRST; } catch (e) { return page.FIRST; } }
@@ -8,15 +8,18 @@ function keep(settings) { localStorage.setItem('settings', JSON.stringify(settin
 function say(message) { Pebble.sendAppMessage(message, function () {}, function () { console.log('the watch did not hear ' + JSON.stringify(message)); }); }
 function tell() { var s = kept(); say({ CELLS: s.cells, METERS: s.meters ? 1 : 0 }); }
 
+// Where the weather is for, or nothing.
+function source(s) { return s.here ? 'here' : s.town && 'in ' + s.town; }
+
 var busy = false;
 function fetch_weather() {
   var s = kept();
-  if (busy || !s.town || !page.needsWeather(s.cells)) return;
+  if (busy || !source(s) || !page.needsWeather(s.cells)) return;
   busy = true;
-  weather.get(s.town, s.place, function (error, place, list) {
+  weather.get(s, function (error, place, list) {
     busy = false;
     var now = kept();
-    if (now.town !== s.town) { fetch_weather(); return; }  // Another town was chosen meanwhile.
+    if (source(now) !== source(s)) { fetch_weather(); return; }  // Another place was chosen meanwhile.
     now.place = place || null;
     now.problem = error || '';
     keep(now);
@@ -31,10 +34,11 @@ Pebble.addEventListener('showConfiguration', function () { Pebble.openURL('data:
 Pebble.addEventListener('webviewclosed', function (e) {
   var chosen = page.read(e && e.response), before = kept();
   if (!chosen) return;  // Closed without saving.
-  if (chosen.town === before.town) { chosen.place = before.place; chosen.problem = before.problem; }
+  if (chosen.town === before.town) chosen.place = before.place;
+  if (source(chosen) === source(before)) chosen.problem = before.problem;
   keep(chosen);
   tell();
-  // The old town's weather must not stay under the new town.
-  if (chosen.town !== before.town) say({ WEATHER: '' });
+  // The old place's weather must not stay under the new one.
+  if (source(chosen) !== source(before)) say({ WEATHER: '' });
   fetch_weather();
 });

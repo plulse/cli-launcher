@@ -18,7 +18,8 @@
     },
     "capabilities": [
       "health",
-      "configurable"
+      "configurable",
+      "location"
     ],
     "messageKeys": {
       "CELLS": 1,
@@ -51,12 +52,16 @@
     "usesPermissions": [
       {
         "name": "Internet",
-        "reason": "For the weather of the town typed in on the settings page",
+        "reason": "For the weather of the town typed in on the settings page, or of where you are",
         "parameters": {
           "domains": [
             "open-meteo.com"
           ]
         }
+      },
+      {
+        "name": "Location",
+        "reason": "For the weather where you are, only if you tick it on the settings page"
       }
     ]
   }

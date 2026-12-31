@@ -124,7 +124,7 @@ static bool read_cell(char letter, int room, const struct tm *t, Cell *c) {
     case 'u': c->name = "uv"; n = weather(UV); text_number(c->text, n, room); c->whole = 11;
       if (n > 2) c->colour = n > 7 ? ALARM : n > 5 ? HIGH : WARN;
       c->filled = n > 5; break;
-    case 'm': c->name = "rain"; n = weather(RAIN); text_rain(c->text, n); c->whole = 200; break;
+    case 'm': c->name = "rain"; n = weather(RAIN); text_rain(c->text, n); c->whole = 100; break;
     case 's': c->name = "steps"; n = today(HealthMetricStepCount); text_number(c->text, n, room); c->whole = 10000; break;
     case 'p': c->name = "bpm"; n = pulse(); text_number(c->text, n, room); c->whole = 200; c->colour = ALARM; break;
     case 'd': c->name = "km"; n = today(HealthMetricWalkedDistanceMeters); text_kilometres(c->text, n); c->whole = 8000; break;

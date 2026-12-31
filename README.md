@@ -43,7 +43,7 @@ Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need
 
 `watch/face/` is a watch face for the same watch: the time and the date in named boxes, with three panels above and three below. What they show is chosen on its settings page in the Pebble app: weather, what the watch counts, its battery, the moon and more. It needs nothing from the launcher.
 
-The weather is for a town typed in on that page. It comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) through the phone, which sends the town and never asks for the phone's location. Without a town, or without a weather panel, the face doesn't go online.
+The weather is what is expected in the coming hour, for a town typed in on that page or for where the phone is. It comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) through the phone. The phone's location is only asked for if that is ticked, is sent to a tenth of a degree (about 11 km), and isn't kept. Without either, or without a weather panel, the face doesn't go online.
 
 - `src/c/main.c` there draws it, and `text.c` makes the words.
 - `src/pkjs/` is the phone's side: `page.js` is the settings page, `weather.js` gets the weather, and `index.js` tells the watch. Each panel has a letter, which `main.c` and `page.js` share.
