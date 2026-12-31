@@ -1,3 +1,6 @@
+## 1.22.0 (build 32), 2026-12-31
+Speak to CLI Watch on a Pebble Time 2, also while the phone is locked: press speak and say, such as, task order plate friday 2pm, note gate is 2.4 m, timer 10 minutes, torch on, what is 12 times 3, or tick off order plate. What it doesn't understand is offered as a task or note. It can also call and text: say call Sam, or text Sam I'm on my way, and pick the person on the watch before anyone is called or texted. For that, press options > watch > calls and texts and allow what Android asks, which are two new permissions, for calls and texts. The call runs through the phone or a headset, texts are ordinary SMS, and emergency numbers have to be called on the phone. Open cli-watch-0.2.0.pbw below with the Pebble app to update the watch.
+
 ## 1.21.1 (build 31), 2026-12-31
 Fixes streaks. A new task that was first done before the day it was due no longer goes back to 1 the next time, with a day marked as missed that wasn't. A task with a target, such as gym 5 times a week, now shows 3/5 this week until its first full week, instead of 0 weeks in a row. streaks is the same as streak.
 
