@@ -10,16 +10,54 @@
     "uuid": "d1040989-6848-47e9-9a63-9d784db158b7",
     "sdkVersion": "3",
     "enableMultiJS": true,
-    "targetPlatforms": ["emery"],
-    "watchapp": { "watchface": true },
-    "capabilities": ["health", "configurable"],
-    "messageKeys": { "PANELS": 1 },
+    "targetPlatforms": [
+      "emery"
+    ],
+    "watchapp": {
+      "watchface": true
+    },
+    "capabilities": [
+      "health",
+      "configurable"
+    ],
+    "messageKeys": {
+      "CELLS": 1,
+      "METERS": 2,
+      "WEATHER": 3,
+      "ASK": 4
+    },
     "resources": {
       "media": [
-        { "type": "font", "name": "HACK_60", "file": "hack.ttf", "characterRegex": "[0-9:]" },
-        { "type": "font", "name": "REGULAR_18", "file": "hack_regular.ttf", "characterRegex": "[ -~]" },
-        { "type": "font", "name": "REGULAR_14", "file": "hack_regular.ttf", "characterRegex": "[ -~]" }
+        {
+          "type": "font",
+          "name": "HACK_62",
+          "file": "hack.ttf",
+          "characterRegex": "[0-9:]"
+        },
+        {
+          "type": "font",
+          "name": "HACK_18",
+          "file": "hack.ttf",
+          "characterRegex": "[ -~\u00b0]"
+        },
+        {
+          "type": "font",
+          "name": "HACK_14",
+          "file": "hack.ttf",
+          "characterRegex": "[ -~]"
+        }
       ]
-    }
+    },
+    "usesPermissions": [
+      {
+        "name": "Internet",
+        "reason": "For the weather of the town typed in on the settings page",
+        "parameters": {
+          "domains": [
+            "open-meteo.com"
+          ]
+        }
+      }
+    ]
   }
 }

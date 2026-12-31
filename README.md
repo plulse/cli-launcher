@@ -41,10 +41,13 @@ Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need
 
 ### CLI Face
 
-`watch/face/` is a watch face for the same watch: the time, the date and up to six panels, in named boxes like the launcher's. The panels are chosen on its settings page in the Pebble app: steps, pulse, distance, time spent moving, sleep, deep sleep, energy burned, battery, week number and day of the year. It needs nothing from the launcher or the internet, only Pebble Health for what the watch counts.
+`watch/face/` is a watch face for the same watch: the time and the date in named boxes, with three panels above and three below. What they show is chosen on its settings page in the Pebble app: weather, what the watch counts, its battery, the moon and more. It needs nothing from the launcher.
 
-- `src/c/main.c` there draws it, and `text.c` makes the words. `src/pkjs/` is the phone's side: `page.js` is the settings page and `index.js` passes the choice on. Each panel has a letter, which `main.c` and `page.js` share.
-- `watch/face/test/run.sh` builds and tests it (just over a minute). It isn't part of a launcher release.
+The weather is for a town typed in on that page. It comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) through the phone, which sends the town and never asks for the phone's location. Without a town, or without a weather panel, the face doesn't go online.
+
+- `src/c/main.c` there draws it, and `text.c` makes the words.
+- `src/pkjs/` is the phone's side: `page.js` is the settings page, `weather.js` gets the weather, and `index.js` tells the watch. Each panel has a letter, which `main.c` and `page.js` share.
+- `watch/face/test/run.sh` builds and tests it with made-up weather (just over a minute). `WEATHER=real node watch/face/test/settings.js` asks the real service. The face isn't part of a launcher release.
 
 ## Licence
 
