@@ -47,19 +47,19 @@ on.ready(); on.appmessage({ payload: { ASK: 1 } });
 for (const response of ['', 'CANCELLED', undefined, '%', '{}', '{"cells":"spdaz"}', '{"cells":"spda<z"}', '{"cells":5}']) on.webviewclosed({ response });
 assert.deepStrictEqual([took(), store], [[[], []], {}]);
 save({ cells: 'spdaow', meters: true, town: 'Sampleton' });
-assert.deepStrictEqual(took(), [[{ CELLS: 'spdaow', METERS: 1 }, { WEATHER: '' }], []], 'no weather panel, so nothing goes online');
+assert.deepStrictEqual(took(), [[{ CELLS: 'spdaow', METERS: 1, LIGHT: 0xFFFFFF }, { WEATHER: '' }], []], 'no weather panel, so nothing goes online');
 
 // A town is looked up once.
 answers = { 'geocoding-api': TOWNS, api: FORECAST, 'air-quality-api': AIR };
 save({ cells: 'tqupsm', meters: false, town: ' Sampleton, south ' });
 let [said, urls] = took();
-assert.deepStrictEqual(said, [{ CELLS: 'tqupsm', METERS: 0 }, { WEATHER: '' }, { WEATHER: SAID }]);
+assert.deepStrictEqual(said, [{ CELLS: 'tqupsm', METERS: 0, LIGHT: 0xFFFFFF }, { WEATHER: '' }, { WEATHER: SAID }]);
 assert.deepStrictEqual(urls.map(u => u.hostname), ['geocoding-api.open-meteo.com', 'api.open-meteo.com', 'air-quality-api.open-meteo.com']);
 assert.strictEqual(urls[0].searchParams.get('name'), 'Sampleton'); assert.strictEqual(urls[1].searchParams.get('latitude'), '3.00');
 on.appmessage({ payload: { ASK: 1 } }); [said, urls] = took();
 assert.deepStrictEqual([said, urls.length], [[{ WEATHER: SAID }], 2]);
 on.webviewclosed({ response: JSON.stringify({ cells: 'tqupsm', meters: false, town: 'Sampleton, south' }) });  // Already decoded
-assert.deepStrictEqual(took()[0], [{ CELLS: 'tqupsm', METERS: 0 }, { WEATHER: SAID }], 'the same town keeps its weather');
+assert.deepStrictEqual(took()[0], [{ CELLS: 'tqupsm', METERS: 0, LIGHT: 0xFFFFFF }, { WEATHER: SAID }], 'the same town keeps its weather');
 
 // From half past, the coming hour is mostly the next one.
 now += 22 * 60000 - 1; on.ready(); assert.deepStrictEqual(took()[0][1], { WEATHER: SAID });
@@ -78,7 +78,11 @@ assert(!/1\.2|3\.0,|2\.9/.test(store.settings.replace('3.00,4.00', '')), 'where 
 spot = null; quiet(() => on.ready()); [said, urls] = took(); assert.deepStrictEqual([said.length, urls.length], [1, 0]);
 assert(page.html(JSON.parse(store.settings)).includes('did not say where it is'));
 save({ cells: 'tqupsm', meters: false, here: false, town: 'Sampleton, south' }); [said, urls] = took();
-assert.deepStrictEqual([said, urls.length], [[{ CELLS: 'tqupsm', METERS: 0 }, { WEATHER: '' }, { WEATHER: SAID }], 2], 'back to the town, which is still known');
+assert.deepStrictEqual([said, urls.length], [[{ CELLS: 'tqupsm', METERS: 0, LIGHT: 0xFFFFFF }, { WEATHER: '' }, { WEATHER: SAID }], 2], 'back to the town, which is still known');
+
+// The light's colour is a number for the watch. One that isn't known is white.
+for (const [light, number] of [['soft green', 0x80FF80], ['as set on the watch', -1], ['plaid', 0xFFFFFF], [undefined, 0xFFFFFF]]) { save({ cells: 'spdaow', light }); assert.strictEqual(took()[0][0].LIGHT, number); }
+save({ cells: 'tqupsm', town: 'Sampleton, south' }); took();
 
 // What goes wrong is said on the page, and what is missing is left empty.
 answers['air-quality-api'] = null; on.ready();
@@ -101,12 +105,12 @@ const run = (html, ...what) => {
   return execFileSync(chrome, ['--headless', '--no-sandbox', '--disable-gpu', `--user-data-dir=${folder}/profile`, ...what, 'file://' + file], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 60000 });
 };
 const nasty = `"><script>x</script> & 'co' 100%`;
-store.settings = JSON.stringify({ cells: 'wb-ysp', meters: true, here: true, town: nasty }); on.showConfiguration(); assert(opened[0].startsWith('data:text/html'));
+store.settings = JSON.stringify({ cells: 'wb-ysp', meters: true, light: 'amber', here: true, town: nasty }); on.showConfiguration(); assert(opened[0].startsWith('data:text/html'));
 const dom = run(decodeURIComponent(opened[0].slice(opened[0].indexOf(',') + 1)).replace('</body>', `<script>const said = [answer()]; all[0].value = 'z'; said.push(answer());
   $('first').click(); said.push(answer()); document.title = said.map(s => s.slice(17)).join(' ');</script></body>`), '--dump-dom');
 const read = dom.match(/<title>(.*?)<\/title>/)[1].split(' ').map(page.read);
-assert.deepStrictEqual(read.map(s => [s.cells, s.meters, s.here, s.town]), [['wb-ysp', true, true, nasty], ['zb-ysp', true, true, nasty], ['tqupsm', false, true, nasty]]);
+assert.deepStrictEqual(read.map(s => [s.cells, s.meters, s.light, s.here, s.town]), [['wb-ysp', true, 'amber', true, nasty], ['zb-ysp', true, 'amber', true, nasty], ['tqupsm', false, 'white', true, nasty]]);
 fs.mkdirSync(shots, { recursive: true });
-run(page.html(page.checked({ cells: page.FIRST.cells, town: 'Sampleton', place: { name: 'Sampleton, South, Exampleland', at: '3.00,4.00' } })), `--screenshot=${shots}/settings.png`, '--window-size=500,900', '--force-device-scale-factor=2');
+run(page.html(page.checked({ cells: page.FIRST.cells, town: 'Sampleton', place: { name: 'Sampleton, South, Exampleland', at: '3.00,4.00' } })), `--screenshot=${shots}/settings.png`, '--window-size=500,1000', '--force-device-scale-factor=2');
 fs.rmSync(folder, { recursive: true, force: true });
 console.log('settings: all passed');

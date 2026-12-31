@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Shows CLI Face on Pebble's emulator. Each check looks at the part of the screen that should change.
 
-The emulator takes no notice of being told that Bluetooth is off, so "no phone" is only tried on the real watch.
+The emulator takes no notice of being told that Bluetooth is off, and doesn't show the colour of the light, so those are only tried on the real watch.
 
   ~/.local/share/uv/tools/pebble-tool/bin/python test/emulator.py [folder for the pictures]
 """
@@ -17,7 +17,7 @@ spec = importlib.util.spec_from_file_location('cli_watch', HERE.parent / 'test/e
 cli_watch = importlib.util.module_from_spec(spec); spec.loader.exec_module(cli_watch)
 NOW, UTC = cli_watch.NOW, cli_watch.UTC  # Wednesday 4 March 2026, 10:08
 cli_watch.APP = uuid.UUID('d1040989-6848-47e9-9a63-9d784db158b7')
-cli_watch.CELLS, cli_watch.METERS, cli_watch.WEATHER, cli_watch.ASK = 1, 2, 3, 4
+cli_watch.CELLS, cli_watch.METERS, cli_watch.WEATHER, cli_watch.ASK, cli_watch.LIGHT = 1, 2, 3, 4, 5
 # As src/pkjs/weather.js says it: rain, 26 degrees, UV 10, air 29, 4 tenths of a millimetre, and so on.
 WEATHER = '26,61,10,29,4,27,80,12,90,31,22,341,1092'
 STEPS, ACTIVE, RESTING_KCAL, KCAL, DISTANCE, SLEEP, DEEP, HEALTH, HEART = 0, 1, 2, 3, 4, 5, 6, 12, 13  # Not in libpebble2, but in pebble-tool's emucontrol.py
@@ -72,6 +72,8 @@ def looks(shots, pbw):
         w.clock(NOW); w.send(WEATHER=WEATHER); w.until('again', rain)
         w.send(WEATHER=''); w.until('taken-away', first); w.send(WEATHER=WEATHER)
         # Every other panel, with and without meters. The watch remembers it all by itself.
+        # The light's colour can't be seen here, but it must be taken and change nothing else.
+        for light in (0x80FF80, 0xFFFFFFFF, 0xFFFFFF): w.send(LIGHT=light); w.until('again', rain)
         w.send(CELLS='zkbyxo', METERS=0); w.shot('others')
         w.send(CELLS='kfjhgv', METERS=0); w.shot('more-weather')
         w.send(CELLS='adcrwi', METERS=0); w.shot('more-counted')

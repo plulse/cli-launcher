@@ -8,13 +8,13 @@
 #define WARN GColorYellow
 #define HIGH GColorChromeYellow
 #define ALARM GColorRed
-#define LIGHT 0x80FF80  // The watch's own light, in a soft green. White makes the black look blue, and pure green would turn red to black.
+#define WHITE 0xFFFFFF    // The watch's own light. Which colours it can have is in src/pkjs/page.js
 
 #define CELLS 6
 #define LINE 2
 #define OLD (3 * 3600)     // Seconds after which weather is no longer shown
 #define ASK_EACH 30        // Minutes
-enum { KEPT_CELLS = 2, KEPT_METERS, KEPT_WEATHER };  // On the watch. 1 was an earlier face's
+enum { KEPT_CELLS = 2, KEPT_METERS, KEPT_WEATHER, KEPT_LIGHT };  // On the watch. 1 was an earlier face's
 
 // In the order of src/pkjs/weather.js. Rain is in tenths of a millimetre, and the sun in minutes since midnight.
 enum { TEMPERATURE, SKY, UV, AIR, RAIN, FEELS, HUMIDITY, WIND, CHANCE, HIGHEST, LOWEST, RISE, SET, WEATHERS };
@@ -26,6 +26,7 @@ static GFont s_big, s_font, s_small;
 static char s_cells[CELLS + 1] = "tqupsm";
 static bool s_meters;
 static Weather s_weather;
+static int32_t s_light = WHITE;  // Red, green and blue, or less than 0 for the colour set on the watch itself
 
 static void fill(GContext *ctx, GColor colour, int x, int y, int wide, int high) {
   graphics_context_set_fill_color(ctx, colour);
@@ -211,6 +212,8 @@ static void draw(Layer *layer, GContext *ctx) {
   draw_cells(ctx, letters, BOTTOM, last, cells, t);
 }
 
+static void shine(void) { if (s_light < 0) light_set_system_color(); else light_set_color_rgb888(s_light); }
+
 static void again(void) { layer_mark_dirty(s_face); }
 
 // The phone fetches the weather when it is asked. It also does so by itself when the face opens.
@@ -233,13 +236,14 @@ static void uncovered(void *context) { again(); }
 
 // What to show, after a change on the settings page and whenever the face opens, or new weather.
 static void received(DictionaryIterator *it, void *context) {
-  const Tuple *cells = dict_find(it, MESSAGE_KEY_CELLS), *meter = dict_find(it, MESSAGE_KEY_METERS), *sky = dict_find(it, MESSAGE_KEY_WEATHER);
+  const Tuple *cells = dict_find(it, MESSAGE_KEY_CELLS), *meter = dict_find(it, MESSAGE_KEY_METERS), *sky = dict_find(it, MESSAGE_KEY_WEATHER), *light = dict_find(it, MESSAGE_KEY_LIGHT);
   if (cells && cells->type == TUPLE_CSTRING && strlen(cells->value->cstring) == CELLS) {
     const bool meters = meter && meter->value->uint8 == 1;
     // Only what is new is written, because writing wears the memory.
     if (strcmp(s_cells, cells->value->cstring)) { strcpy(s_cells, cells->value->cstring); persist_write_string(KEPT_CELLS, s_cells); }
     if (s_meters != meters) { s_meters = meters; persist_write_bool(KEPT_METERS, meters); }
   }
+  if (light && (light->type == TUPLE_INT || light->type == TUPLE_UINT) && light->length == 4 && light->value->int32 != s_light) { s_light = light->value->int32; persist_write_int(KEPT_LIGHT, s_light); shine(); }
   if (sky && sky->type == TUPLE_CSTRING) {
     text_list(sky->value->cstring, s_weather.is, WEATHERS);
     // Nothing at all means that there is no weather any more, such as when the town was taken away.
@@ -257,7 +261,7 @@ static void load(Window *window) {
   s_face = layer_create(layer_get_bounds(root));
   layer_set_update_proc(s_face, draw);
   layer_add_child(root, s_face);
-  light_set_color_rgb888(LIGHT);
+  shine();
   // Once a minute, because more often would use up the battery.
   tick_timer_service_subscribe(MINUTE_UNIT, each_minute);
   battery_state_service_subscribe(power_changed);
@@ -280,6 +284,7 @@ int main(void) {
   char kept[CELLS + 1];
   if (persist_read_string(KEPT_CELLS, kept, sizeof kept) == CELLS + 1) strcpy(s_cells, kept);
   s_meters = persist_read_bool(KEPT_METERS);
+  if (persist_exists(KEPT_LIGHT)) s_light = persist_read_int(KEPT_LIGHT);
   if (persist_get_size(KEPT_WEATHER) == sizeof s_weather) persist_read_data(KEPT_WEATHER, &s_weather, sizeof s_weather);
   s_window = window_create();
   window_set_background_color(s_window, GColorBlack);

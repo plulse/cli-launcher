@@ -8,10 +8,14 @@ var PANELS = [
     ['c', 'energy burned'], ['z', 'sleep'], ['r', 'deep sleep']]],
   ['the rest', [['o', 'moon'], ['b', 'watch battery'], ['w', 'week number'], ['y', 'day of the year'], ['-', 'empty']]]
 ];
-var FIRST = { cells: 'tqupsm', meters: false, here: false, town: '', place: null, problem: '' };
+// The colour of the watch's light: red, green and blue, or -1 for the one set on the watch. The face is green, so a red or blue light would hide it.
+var LIGHTS = [['white', 0xFFFFFF], ['soft green', 0x80FF80], ['cyan', 0x80FFFF], ['amber', 0xFFC060], ['pink', 0xFFA0FF], ['as set on the watch', -1]];
+var FIRST = { cells: 'tqupsm', meters: false, light: 'white', here: false, town: '', place: null, problem: '' };
 
 function letters(groups) { return groups.map(function (g) { return g[1].map(function (p) { return p[0]; }).join(''); }).join(''); }
 var ALL = letters(PANELS), WEATHER = letters(PANELS.slice(0, 1));
+
+function light(s) { return LIGHTS.filter(function (l) { return l[0] === s.light; })[0][1]; }
 
 function needsWeather(cells) { return cells.split('').some(function (c) { return WEATHER.indexOf(c) >= 0; }); }
 
@@ -19,7 +23,8 @@ function needsWeather(cells) { return cells.split('').some(function (c) { return
 function checked(s) {
   if (!s || typeof s.cells !== 'string' || s.cells.length !== FIRST.cells.length || !s.cells.split('').every(function (c) { return ALL.indexOf(c) >= 0; })) return null;
   var place = s.place && /^-?\d+\.\d\d,-?\d+\.\d\d$/.test(s.place.at) ? { name: String(s.place.name), at: s.place.at } : null;
-  return { cells: s.cells, meters: s.meters === true, here: s.here === true, town: String(s.town || '').trim().slice(0, 80), place: place, problem: String(s.problem || '') };
+  var known = LIGHTS.some(function (l) { return l[0] === s.light; });
+  return { cells: s.cells, meters: s.meters === true, light: known ? s.light : FIRST.light, here: s.here === true, town: String(s.town || '').trim().slice(0, 80), place: place, problem: String(s.problem || '') };
 }
 
 // What the page said when it closed. Some versions of the Pebble app have already decoded it.
@@ -51,17 +56,18 @@ function html(s) {
     'div.row{display:flex;gap:12px;margin-top:24px}#save{background:var(--dark);color:var(--hi)}:focus-visible{outline:1px solid var(--fg)}a{color:var(--fg)}input:disabled{opacity:.4}' +
     '</style></head><body><h2>panels</h2><div id="watch">' + boxes + '</div>' +
     '<label class="tick"><input type="checkbox" id="meters"' + (s.meters ? ' checked' : '') + '>a meter under each number</label>' +
+    '<h2><label for="light">colour of the light</label></h2><select id="light">' + LIGHTS.map(function (l) { return '<option' + (l[0] === s.light ? ' selected' : '') + '>' + l[0] + '</option>'; }).join('') + '</select>' +
     '<h2>weather for</h2><label class="tick"><input type="checkbox" id="here"' + (s.here ? ' checked' : '') + '>where I am</label>' +
     '<p><label for="town">or a town</label></p><input type="text" id="town" maxlength="80" autocomplete="off" placeholder="town, or town, state" value="' + safe(s.town) + '">' +
     '<p>' + safe(found) + '</p>' +
     '<p>Weather by <a href="https://open-meteo.com/">Open-Meteo</a>. It is sent the town, or where you are to about 11 km, never the exact spot.</p>' +
     '<div class="row"><button id="first">as it came</button><button id="save">save</button></div><script>' +
-    'var all=[].slice.call(document.querySelectorAll("select")),$=function(i){return document.getElementById(i)};' +
-    'function answer(){return "pebblejs://close#"+encodeURIComponent(JSON.stringify({cells:all.map(function(s){return s.value}).join(""),meters:$("meters").checked,here:$("here").checked,town:$("town").value}))}' +
-    '$("first").onclick=function(){all.forEach(function(s,i){s.value="' + FIRST.cells + '"[i]});$("meters").checked=false};' +
+    'var all=[].slice.call(document.querySelectorAll("#watch select")),$=function(i){return document.getElementById(i)};' +
+    'function answer(){return "pebblejs://close#"+encodeURIComponent(JSON.stringify({cells:all.map(function(s){return s.value}).join(""),meters:$("meters").checked,light:$("light").value,here:$("here").checked,town:$("town").value}))}' +
+    '$("first").onclick=function(){all.forEach(function(s,i){s.value="' + FIRST.cells + '"[i]});$("meters").checked=false;$("light").value="' + FIRST.light + '"};' +
     '$("here").onchange=function(){$("town").disabled=$("here").checked};$("here").onchange();' +
     '$("save").onclick=function(){location.href=answer()};' +
     '</script></body></html>';
 }
 
-module.exports = { ALL: ALL, FIRST: FIRST, checked: checked, read: read, needsWeather: needsWeather, html: html };
+module.exports = { ALL: ALL, FIRST: FIRST, checked: checked, read: read, needsWeather: needsWeather, light: light, html: html };

@@ -41,7 +41,7 @@ Building needs JDK 21, Gradle 8.14 and the Android SDK (platform 36). Tests need
 
 ### CLI Face
 
-`watch/face/` is a watch face for the same watch: the time and the date in named boxes, with three panels above and three below. What they show is chosen on its settings page in the Pebble app: weather, what the watch counts, its battery, the moon and more. It needs nothing from the launcher.
+`watch/face/` is a watch face for the same watch: the time and the date in named boxes, with three panels above and three below. What they show is chosen on its settings page in the Pebble app: weather, what the watch counts, its battery, the moon and more. The colour of the watch's light is chosen there too. It needs nothing from the launcher.
 
 The weather is what is expected in the coming hour, for a town typed in on that page or for where the phone is. It comes from [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) through the phone. The phone's location is only asked for if that is ticked, is sent to a tenth of a degree (about 11 km), and isn't kept. Without either, or without a weather panel, the face doesn't go online.
 

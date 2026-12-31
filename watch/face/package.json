@@ -25,7 +25,8 @@
       "CELLS": 1,
       "METERS": 2,
       "WEATHER": 3,
-      "ASK": 4
+      "ASK": 4,
+      "LIGHT": 5
     },
     "resources": {
       "media": [

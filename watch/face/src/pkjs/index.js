@@ -6,7 +6,7 @@ function kept() { try { return page.checked(JSON.parse(localStorage.getItem('set
 function keep(settings) { localStorage.setItem('settings', JSON.stringify(settings)); }
 
 function say(message) { Pebble.sendAppMessage(message, function () {}, function () { console.log('the watch did not hear ' + JSON.stringify(message)); }); }
-function tell() { var s = kept(); say({ CELLS: s.cells, METERS: s.meters ? 1 : 0 }); }
+function tell() { var s = kept(); say({ CELLS: s.cells, METERS: s.meters ? 1 : 0, LIGHT: page.light(s) }); }
 
 // Where the weather is for, or nothing.
 function source(s) { return s.here ? 'here' : s.town && 'in ' + s.town; }
