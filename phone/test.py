@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk> [only these parts, such as: alarms watch, or: first, or: second]
 It covers what the other tests can't, because it needs a real Android: alarms with the screen off, the
-hourly check of the notes file, the palace and its backup, a restart, the clock's time zone, marking a missed day, CLI Watch through another app and what is left after a crash.
+hourly check of the notes file, the palace and its backup, a restart, the clock's time zone, marking a missed day, large text, CLI Watch through another app and what is left after a crash.
 Pictures go to phone/shots. Everything on the phone is made up."""
 import json, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -19,15 +19,16 @@ def adb(*a, ok=True):
     return r.stdout
 def sh(c, ok=True): return adb('shell', c, ok=ok)
 
-def screen():
-    """Everything on the screen, as (text, x, y)."""
+def nodes():
     for _ in range(5):
         x = adb('exec-out', 'uiautomator dump /dev/tty', ok=False)
         if '</hierarchy>' in x: break
         time.sleep(1)
+    return [(n, *map(int, re.findall(r'-?\d+', n.get('bounds')))) for n in ET.fromstring(x[x.index('<?xml'):x.index('</hierarchy>') + 12]).iter('node')]
+def screen():
+    """Everything on the screen, as (text, x, y)."""
     out = []
-    for n in ET.fromstring(x[x.index('<?xml'):x.index('</hierarchy>') + 12]).iter('node'):
-        a, b, c, d = map(int, re.findall(r'-?\d+', n.get('bounds')))
+    for n, a, b, c, d in nodes():
         for t in {n.get('text'), n.get('content-desc')}:
             if t: out.append((t, (a + c) // 2, (b + d) // 2))
     return out
@@ -41,8 +42,21 @@ def wait(what, f, seconds=20):
             raise AssertionError(f'{what}. On the screen: {[t for t, _, _ in screen()]}')
         time.sleep(1)
 def see(t, seconds=20): return wait(f'"{t}" was not shown', lambda: next((n for n in screen() if t.lower() in n[0].lower()), None), seconds)
+def scroll(t):
+    """Scrolls down each list on the screen, as a person would, until something with this text shows. Gives back where it is, or None."""
+    for a, b, c, d in [p[1:] for p in nodes() if p[0].get('scrollable') == 'true' and p[0].get('class', '').endswith(('.ScrollView', '.ListView', '.RecyclerView'))]:
+        old = None
+        for _ in range(12):
+            now = screen(); found = next((n for n in now if t.lower() in n[0].lower()), None)
+            if found: print(f'    scrolled to {t}', flush=True); return found
+            if now == old: break
+            # Slowly, so that it stops where the finger does.
+            old = now; sh(f'input swipe {(a + c) // 2} {d - (d - b) // 5} {(a + c) // 2} {b + (d - b) // 5} 800'); time.sleep(1)
 def tap(t, seconds=20):
-    _, x, y = see(t, seconds); sh(f'input tap {x} {y}'); time.sleep(1)
+    """Taps what has this text. If it isn't there after a few seconds, it may be further down."""
+    try: _, x, y = see(t, min(seconds, 6))
+    except AssertionError: _, x, y = scroll(t) or see(t, seconds)
+    sh(f'input tap {x} {y}'); time.sleep(1)
 def shot(name):
     SHOTS.mkdir(exist_ok=True)
     # From outside the phone, because its own screencap crashes on emulator 37.3.
@@ -202,6 +216,14 @@ def crash():
     sh('input keyevent HOME', ok=False); see('app or command', 90)
     run('log'); see('stopped: '); shot('log')
 
+def large():
+    """everything can still be reached when Android's text is large"""
+    try:
+        sh('settings put system font_scale 1.5'); time.sleep(3); run('options'); see('options, version')
+        assert not any('licences' in t for t, _, _ in screen()), 'it all fits, so nothing has to be scrolled to'
+        tap('licences'); shot('large'); tap('kermit'); see('Touchlab')
+    finally: sh('settings put system font_scale 1.0'); time.sleep(3)
+
 def ring(pebble):
     """a call spoken to CLI Watch while the screen is off"""
     # Last of all, because the call leaves the launcher, and that can crash this Android.
@@ -212,9 +234,9 @@ def ring(pebble):
     calls = lambda: re.findall(r'mCallState=([12])', sh('dumpsys telephony.registry')); assert not calls(), 'called before anyone was picked'
     press('send', '--ei 1 6 --es 3 r1.0'); told('message', lambda d: d['data'].get('10') == 'calling 0491570006'); wait('there is no call', calls); time.sleep(3); shot('watch-call')
 
-PARTS = [install, alarms, zone, missed, file, palace, computer, watch, restart, crash, ring]
+PARTS = [install, alarms, zone, missed, file, palace, computer, large, watch, restart, crash, ring]
 # GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
-HALVES = {'first': [alarms, missed, watch, crash, ring], 'second': [zone, file, palace, computer, restart]}
+HALVES = {'first': [alarms, missed, watch, crash, ring], 'second': [zone, file, palace, computer, large, restart]}
 assert sorted(f.__name__ for f in [install, *HALVES['first'], *HALVES['second']]) == sorted(f.__name__ for f in PARTS), 'each part has to be in one half'
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
