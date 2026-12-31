@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the launcher on a virtual phone the way a person would:  python3 phone/test.py <apk> <pretend pebble apk> [only these parts, such as: alarms watch, or: first, or: second]
 It covers what the other tests can't, because it needs a real Android: alarms with the screen off, the
-hourly check of the notes file, the palace and its backup, a restart, the clock's time zone, CLI Watch through another app and what is left after a crash.
+hourly check of the notes file, the palace and its backup, a restart, the clock's time zone, marking a missed day, CLI Watch through another app and what is left after a crash.
 Pictures go to phone/shots. Everything on the phone is made up."""
 import json, os, re, subprocess, sys, time
 import xml.etree.ElementTree as ET
@@ -109,6 +109,16 @@ def zone():
     sh('cmd alarm set-timezone Asia/Tokyo'); wait('the alarm did not move', lambda: dues() == [before + 3600_000], 30)
     sh('cmd alarm set-timezone Australia/Brisbane'); wait('the alarm did not move back', lambda: dues() == [before], 30)
 
+def missed():
+    """a task that was forgotten can be marked as done yesterday, with a command and in the task list"""
+    ask('task sweep every day', 'task added: sweep'); ask('did sweep yesterday', 'done yesterday')
+    # Held in the list, where each day is a button that says whether it was done.
+    run('tasks'); _, x, y = see('[ ] sweep'); sh(f'input swipe {x} {y} {x} {y} 1000'); tap('did')
+    def day(t): return lambda: next((n for n in screen() if n[0] == t), None)
+    wait('yesterday was not marked', day('done yesterday')); shot('missed-days'); tap('done yesterday')
+    _, x, y = wait('it was not taken back', day('not done yesterday')); sh(f'input tap {x} {y}'); wait('it was not marked again', day('done yesterday'))
+    run('done yesterday'); see('[x] sweep'); shot('missed-done')
+
 def file():
     """the notes are kept in a file"""
     run('options notes'); tap('new file'); see('save'); shot('picker'); tap('save'); see('saved, checked', 60); shot('saved')
@@ -184,9 +194,9 @@ def crash():
     sh('input keyevent HOME', ok=False); see('app or command', 90)
     run('log'); see('stopped: '); shot('log')
 
-PARTS = [install, alarms, zone, file, palace, computer, watch, restart, crash]
+PARTS = [install, alarms, zone, missed, file, palace, computer, watch, restart, crash]
 # GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
-HALVES = {'first': [alarms, watch, crash], 'second': [zone, file, palace, computer, restart]}
+HALVES = {'first': [alarms, watch, crash], 'second': [zone, missed, file, palace, computer, restart]}
 assert sorted(f.__name__ for f in [install, *HALVES['first'], *HALVES['second']]) == sorted(f.__name__ for f in PARTS), 'each part has to be in one half'
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
