@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds CLI Face and tests it, like ../test/run.sh does for CLI Watch, with the same tools. Pictures land in build/shots.
+# Builds CLI Face and tests it, like ../test/run.sh does for CLI Watch, with the same tools, node and Chrome. Pictures land in build/shots.
 set -eu
 cd "$(dirname "$0")/.."
 OUT=$(mktemp); PROGRAM=$(mktemp); trap 'rm -f "$OUT" "$PROGRAM"' EXIT
@@ -15,4 +15,5 @@ python3 - "$APP" ../../licences/Hack.md <<'END'
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], 'a') as z: z.writestr('LICENCES.txt', open(sys.argv[2]).read())
 END
+node test/settings.js
 "$(uv tool dir)/pebble-tool/bin/python" -W ignore test/emulator.py

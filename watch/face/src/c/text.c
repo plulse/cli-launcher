@@ -22,3 +22,28 @@ void text_date(char out[16], int weekday, int day, int month) {
 }
 
 int text_hour(int hour, int all_day) { return all_day ? hour : hour % 12 ? hour % 12 : 12; }
+
+void text_time(char out[16], int seconds) {
+  const int minutes = seconds / 60;
+  if (seconds < 0) snprintf(out, 16, "--");
+  else if (minutes < 60) snprintf(out, 16, "%d min", minutes);
+  else snprintf(out, 16, "%dh %02dm", minutes / 60 % 100, minutes % 60);
+}
+
+void text_distance(char out[16], int metres) {
+  if (metres < 0) { snprintf(out, 16, "--"); return; }
+  // In whole numbers, because the watch can't print a fraction.
+  const int tenths = metres / 100;
+  if (tenths < 1000) snprintf(out, 16, "%d.%d km", tenths / 10, tenths % 10);
+  else snprintf(out, 16, "%d km", tenths / 10 % 1000);
+}
+
+int text_days(int year) { return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 ? 366 : 365; }
+
+// A week belongs to the year that its Thursday is in.
+int text_week(int year, int day, int weekday) {
+  int thursday = day + 3 - (weekday + 6) % 7;
+  if (thursday < 0) thursday += text_days(year - 1);
+  else if (thursday >= text_days(year)) thursday -= text_days(year);
+  return thursday / 7 + 1;
+}

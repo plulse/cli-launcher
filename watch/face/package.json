@@ -9,10 +9,11 @@
     "displayName": "CLI Face",
     "uuid": "d1040989-6848-47e9-9a63-9d784db158b7",
     "sdkVersion": "3",
-    "enableMultiJS": false,
+    "enableMultiJS": true,
     "targetPlatforms": ["emery"],
     "watchapp": { "watchface": true },
-    "capabilities": ["health"],
+    "capabilities": ["health", "configurable"],
+    "messageKeys": { "PANELS": 1 },
     "resources": {
       "media": [
         { "type": "font", "name": "HACK_60", "file": "hack.ttf", "characterRegex": "[0-9:]" },
