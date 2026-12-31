@@ -176,6 +176,9 @@ def watch(pebble):
     told('message', lambda d: re.search(r'T\t\w+\td\t\t?weld gate', d['data'].get('8', '')))
     press('send', '--ei 1 3 --ei 5 10'); told('message', lambda d: int(d['data'].get('6', 0)) > time.time() + 500); press('send', '--ei 1 3 --ei 5 0'); told('message', lambda d: d['data'].get('6') == '0')
     press('send', "--ei 1 4 --es 7 'wifi off'"); told('answer', lambda d: 'Nack' in d['is'])
+    press('send', "--ei 1 5 --es 3 s1 --es 10 'Note the gate is locked.'"); told('message', lambda d: d['data'].get('10') == 'note saved: the gate is locked')
+    press('send', "--ei 1 5 --es 3 s2 --es 10 'Call nobody'"); offers = told('message', lambda d: 'Keep it?' in d['data'].get('10', ''))['data']['8']; assert offers.startswith('O\ts2.0\tadd as a task'), offers
+    press('send', '--ei 1 6 --es 3 s2.0'); told('message', lambda d: d['data'].get('10') == 'task added: Call nobody')
     on(); press('close'); run('done'); see('[x] weld gate')
     run('options watch'); sh('logcat -c'); tap('turn off'); told('unpin'); see('turn on')
 
