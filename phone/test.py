@@ -179,6 +179,15 @@ def watch(pebble):
     press('send', "--ei 1 5 --es 3 s1 --es 10 'Note the gate is locked.'"); told('message', lambda d: d['data'].get('10') == 'note saved: the gate is locked')
     press('send', "--ei 1 5 --es 3 s2 --es 10 'Call nobody'"); offers = told('message', lambda d: 'Keep it?' in d['data'].get('10', ''))['data']['8']; assert offers.startswith('O\ts2.0\tadd as a task'), offers
     press('send', '--ei 1 6 --es 3 s2.0'); told('message', lambda d: d['data'].get('10') == 'task added: Call nobody')
+    # A call and a text with the screen off. The number is one that is kept free for films and tests.
+    for p in ('READ_CONTACTS', 'CALL_PHONE', 'SEND_SMS'): sh(f'pm grant {APP} android.permission.{p}')
+    press('send', "--ei 1 5 --es 3 s3 --es 10 'Text 0491 570 006 the gate is locked'"); offers = told('message', lambda d: 'to?' in d['data'].get('10', ''))['data']['8']; assert offers == 'O\ts3.0\t0491570006\n', offers
+    assert 'gate is locked' not in sh('content query --uri content://sms', ok=False), 'texted before anyone was picked'
+    press('send', '--ei 1 6 --es 3 s3.0'); told('message', lambda d: d['data'].get('10') == 'sent to 0491570006: the gate is locked', 30)
+    press('send', "--ei 1 5 --es 3 s4 --es 10 'Call 0491 570 006'"); offers = told('message', lambda d: d['data'].get('10') == 'Call?')['data']['8']; assert offers.startswith('O\ts4.0\t0491570006\n'), offers
+    calls = lambda: re.findall(r'mCallState=([12])', sh('dumpsys telephony.registry')); assert not calls(), 'called before anyone was picked'
+    press('send', '--ei 1 6 --es 3 s4.0'); told('message', lambda d: d['data'].get('10') == 'calling 0491570006'); wait('there is no call', calls); shot('watch-call')
+    sh('input keyevent ENDCALL'); wait('the call goes on', lambda: not calls()); sh('input keyevent SLEEP')
     on(); press('close'); run('done'); see('[x] weld gate')
     run('options watch'); sh('logcat -c'); tap('turn off'); told('unpin'); see('turn on')
 

@@ -1,8 +1,10 @@
 package local.clilauncher
 
+import android.Manifest
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import io.rebble.pebblekit2.client.BasePebbleListenerService
 import io.rebble.pebblekit2.client.DefaultPebbleAndroidAppPicker
@@ -189,8 +191,10 @@ object Watch {
             }
             WatchTalk.CHOOSE -> {
                 val id = t(WatchTalk.ID) ?: return false
-                if (id != chosen) { val f = offered[id]; offered = emptyMap(); chosen = id; reply = Reply(f?.invoke() ?: "That was a while ago. Say it again.") }
-                reply?.let { tell(c, it) }
+                if (id != chosen) { val f = offered[id]; offered = emptyMap(); chosen = id; reply = null
+                    // A text takes a while. Until it is known what became of it, there is nothing to tell.
+                    scope.launch { val r = Reply(if (f == null) "That was a while ago. Say it again." else try { f() } catch (e: CancellationException) { throw e } catch (e: Exception) { "that did not work" }); if (chosen == id) reply = r; tell(c, r) } }
+                else reply?.let { tell(c, it) }
             }
             else -> return false
         }
@@ -204,16 +208,21 @@ object Watch {
     private var spoken = ""
     private var chosen = ""
     private var reply: Reply? = null
-    private var offered = emptyMap<String, () -> String>()
+    private var offered = emptyMap<String, suspend () -> String>()
 
     private fun tell(c: Context, r: Reply) = go(c) { with(c) { p -> send(p, it, mapOf(WatchTalk.KIND to number(WatchTalk.HEARD), WatchTalk.WORDS to PebbleDictionaryItem.Text(WatchTalk.fit(r.words, if (r.choices.isEmpty()) WatchTalk.LONGEST_WORDS else WatchTalk.LONGEST_CHOICE)),
         WatchTalk.LINES to PebbleDictionaryItem.Text(r.choices.joinToString("") { (id, words) -> "O\t$id\t${WatchTalk.fit(words, WatchTalk.LONGEST_CHOICE)}\n" }))) } }
-    private fun offer(words: String, l: List<Pair<String, () -> String>>) { val all = l.mapIndexed { i, (what, f) -> Triple("$spoken.$i", what, f) }; offered = all.associate { it.first to it.third }; reply = Reply(words, all.map { it.first to it.second }) }
+    private fun offer(words: String, l: List<Pair<String, suspend () -> String>>) { val all = l.mapIndexed { i, (what, f) -> Triple("$spoken.$i", what, f) }; offered = all.associate { it.first to it.third }; reply = Reply(words, all.map { it.first to it.second }) }
+
+    private const val PHONE = "Calls and texts are off. Allow them on the phone: options, watch. Keep it?"
+    private const val EMERGENCY = "The watch can't call for help. Use the phone."
+    /** A choice left open on the watch must not call or text anyone much later. */
+    private fun soonOnly(f: suspend () -> String): suspend () -> String { val at = SystemClock.elapsedRealtime(); return { if (SystemClock.elapsedRealtime() - at > 120_000) "That was a while ago. Say it again." else f() } }
 
     /** Only one of the owner's own commands that does nothing more than the rest that can be said. So not clear, wifi off or a routine with those in it. */
     private fun sayable(s: Store, q: String): Boolean = when (q) { in s.routines -> s.routines.getValue(q).lines().all { it.lowercase() !in s.routines && sayable(s, it) }; in s.lists -> true; else -> Cmd.parse(q).let { alone(it) && it !is Cmd.Clear && it !is Cmd.Switch } }
 
-    /** Anyone can speak to a watch and speech is easily misheard, so this adds things and answers, but deletes nothing and changes no settings. What it doesn't understand is offered as a task or note, so that nothing said is lost. */
+    /** Anyone can speak to a watch and speech is easily misheard, so this adds things and answers, but deletes nothing, changes no settings, and calls or texts only who is then picked on the watch. What it doesn't understand is offered as a task or note, so that nothing said is lost. */
     private fun hear(c: Context, s: Store, words: String) {
         val q = words.trim().trimEnd('.', '!', '?').lowercase(); val own = q.removePrefix("run ").trim()
         if (own in s.watchCommands && (own in s.routines || own in s.lists) && sayable(s, own)) { scope.launch { reply = Reply(try { run(c, own) } catch (e: CancellationException) { throw e } catch (e: Exception) { "that did not work" }); tell(c, reply!!) }; return }
@@ -228,6 +237,16 @@ object Watch {
             is Heard.Torch -> when (if (h.on == null) Torch.flip(c) else Torch.set(c, h.on)) { true -> "torch on"; false -> "torch off"; null -> "the torch is in use" }
             is Heard.Music -> { Music(c) {}.press(when (h.key) { "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE; else -> KeyEvent.KEYCODE_MEDIA_PLAY }); "music: ${h.key}" }
             is Heard.Answer -> h.text
+            is Heard.Call -> { val n = People.number(h.who); val l = if (n != null) listOf(People.Person("", "", n)) else People.find(c, h.who, false).take(4)
+                when { People.missing(c).any { it != Manifest.permission.SEND_SMS } -> return keep(PHONE); n != null && People.emergency(c, n) -> EMERGENCY; l.isEmpty() -> return keep("No contact matches ${h.who}. Keep it?")
+                    // There is room to offer both ways.
+                    else -> return offer("Call?", (if (h.speaker) listOf(true) else if (l.size > 2) listOf(false) else listOf(false, true)).flatMap { loud -> l.map { p -> (if (loud) "on speaker: " else "") + p.label to soonOnly { if (People.emergency(c, p.number)) EMERGENCY else People.call(c, p, loud) } } }) } }
+            is Heard.Text -> { if (People.missing(c).any { it != Manifest.permission.CALL_PHONE }) return keep(PHONE)
+                val ways = Speech.splits(h.words); fun people(l: List<Pair<String, String>>, exactly: Boolean) = l.firstNotNullOfOrNull { (said, m) -> val who = said.trimEnd('.', '!', '?'); (People.number(who)?.let { listOf(People.Person("", "", it)) } ?: People.find(c, who, exactly)).takeIf { it.isNotEmpty() }?.to(m) }
+                // The longest name that is one, or else the first word as the start of one.
+                val (l, message) = people(ways, true) ?: people(listOf(ways.first(), ways.last()), false) ?: (emptyList<People.Person>() to "")
+                when { l.isEmpty() -> return keep("No contact matches that. Keep it?"); message.none { it.isLetterOrDigit() } -> "Say the message too, such as: text ${l[0].name.substringBefore(' ').ifEmpty { "Sam" }} I'm on my way."
+                    else -> return offer("Send \"${WatchTalk.fit(message, 70)}\" to?", l.take(4).map { p -> p.label to soonOnly { People.text(c, p, message) } }) } }
             is Heard.Tick -> { val l = Speech.find(h.words, book.tasks.filter { !it.ticked(now.toLocalDate()) }).take(4)
                 return if (l.isEmpty()) keep("No open task has that. Keep it?") else offer("Which one is done?", l.map { i -> i.short(now.toLocalDate()) to {
                     // It may have been ticked on the phone in the meantime.

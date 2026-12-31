@@ -7,6 +7,9 @@ import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.telecom.TelecomManager
+import android.telephony.SmsManager
 import io.rebble.pebblekit2.client.PebbleSender
 import io.rebble.pebblekit2.common.model.PebbleDictionary
 import io.rebble.pebblekit2.common.model.PebbleDictionaryItem
@@ -21,12 +24,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowCameraCharacteristics
 import org.robolectric.shadows.ShadowLooper
+import org.robolectric.shadows.ShadowSmsManager
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+
+/** Without a phone network, Robolectric can't say how many texts a message takes. */
+@Implements(SmsManager::class) class Sms : ShadowSmsManager() { @Implementation protected fun divideMessage(s: String): ArrayList<String> = ArrayList(s.chunked(160)) }
 
 /** A made-up Pebble app and watch on the other end. */
 class WatchTest : Screen() {
@@ -121,13 +131,41 @@ class WatchTest : Screen() {
         val id = which.choices().getValue("sweep the shop"); repeat(2) { assertEquals("done: sweep the shop", choose(id)) }; assertEquals(listOf("sweep the shop"), book.tasks.filter { it.ticked(today) }.map { it.text })
         assertEquals("That was a while ago. Say it again.", choose(which.choices().getValue("sweep the yard")))
         // Anything else is offered, and never done.
-        val s = say("Call Sam tomorrow"); assertEquals("I can't do that. Keep it?", s.words()); assertEquals("task added: Call Sam, due tomorrow", choose(s.choices().getValue("add as a task")))
+        val s = say("Open Sam tomorrow"); assertEquals("I can't do that. Keep it?", s.words()); assertEquals("task added: Open Sam, due tomorrow", choose(s.choices().getValue("add as a task")))
         assertEquals("note saved: Delete all my notes.", choose(say("Delete all my notes.").choices().getValue("save as a note"))); assertEquals(3, book.notes.size)
         assertEquals("No open task has that. Keep it?", say("I finished the roof").words())
         // The owner's own words, if they are chosen for the watch and do nothing that can't be said.
         type("list site = tape, camera"); assertTrue(say("site").words().startsWith("I can't")); type("watch 2 site"); assertEquals("site: 2 tasks added", say("Run site.").words())
         type("routine leave = wifi off, note left"); type("watch 1 leave"); assertTrue("it changes a setting", say("leave").words().startsWith("I can't")); assertEquals("chosen, but not by voice", true, "clear" in store.watchCommands && say("clear").words().startsWith("I can't"))
         assertTrue(WatchTalk.bytes(say("note " + "鋼".repeat(400)).words()) <= 500); assertEquals("鋼".repeat(400), book.notes.last().text)
+    }
+
+    @Config(shadows = [Sms::class]) @Test fun callsAndTexts() {
+        pebbleApp(); on(); var k = 0; val sms = shadowOf(app.getSystemService(SmsManager::class.java)); val phone = shadowOf(app.getSystemService(TelecomManager::class.java))
+        fun heard(vararg m: Pair<Int, Any>): Pair<String, List<String>> { val n = sent.size; assertTrue(message(*m)); wait("an answer") { sent.drop(n).any { it[1] == 12u } }; return sent.last { it[1] == 12u }.let { it[WatchTalk.WORDS] as String to (it[WatchTalk.LINES] as String).lines().dropLast(1).map { l -> l.split('\t')[2] } } }
+        fun say(q: String) = heard(1 to 5, 3 to "s${++k}", 10 to q)
+        fun choose(i: Int) = heard(1 to 6, 3 to "s$k.$i").first
+        fun calls() = phone.allOutgoingCalls.size
+        assertTrue(say("Call Sam").first.startsWith("Calls and texts are off")); assertEquals("task added: Call Sam", choose(0))
+        type("options watch"); shot("watch-people-off"); assertTrue("off, press to allow" in texts()); shadowOf(app).grantPermissions(*People.needed.toTypedArray()); type("options watch"); shot("watch-people"); assertTrue("on" in texts())
+        val rows = listOf<Array<Any?>>(arrayOf("Sam Sample", "07 5550 0100", Phone.TYPE_HOME, null), arrayOf("Sam Sample", "0491 570 006", Phone.TYPE_MOBILE, null), arrayOf("Samantha Test", "0491 570 156", Phone.TYPE_MOBILE, null), arrayOf("Help", "000", Phone.TYPE_OTHER, null))
+        fake("com.android.contacts", *rows.toTypedArray())
+        // Nothing happens before a person is picked, and then once.
+        assertEquals("Call?" to listOf("Sam Sample mobile 0491 570 006", "Sam Sample home 07 5550 0100", "on speaker: Sam Sample mobile 0491 570 006", "on speaker: Sam Sample home 07 5550 0100"), say("Call Sam.")); assertEquals(0, calls())
+        repeat(2) { assertEquals("calling Sam Sample, on the phone's speaker", choose(2)) }; assertEquals(1, calls()); val made = phone.lastOutgoingCall; assertEquals("0491 570 006", made.address.schemeSpecificPart); assertTrue(made.extras.getBoolean(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE))
+        assertEquals(listOf("0491570110", "on speaker: 0491570110"), say("Call 0491 570 110").second)
+        for (q in listOf("Call triple zero 000", "Call 000", "Dial 112")) say(q); assertEquals("The watch can't call for help. Use the phone." to emptyList<String>(), say("Call 000")); say("Call help"); assertEquals("The watch can't call for help. Use the phone.", choose(0)); assertEquals(1, calls())
+        // An offer that was left open does nothing later.
+        say("Call Sam"); ShadowLooper.idleMainLooper(3, TimeUnit.MINUTES); assertEquals("That was a while ago. Say it again.", choose(0)); assertEquals(1, calls())
+        assertEquals("Send \"I'm late, sorry!\" to?" to listOf("Sam Sample mobile 0491 570 006", "Sam Sample home 07 5550 0100"), say("Text Sam I'm late, sorry!")); assertEquals(null, sms.lastSentMultipartTextMessageParams)
+        fun answered(ok: Boolean, i: Int): String { val n = sent.size; assertTrue(message(1 to 6, 3 to "s$k.$i")); wait("the text") { sms.lastSentMultipartTextMessageParams != null }; later(); assertTrue("too early", sent.drop(n).none { it[1] == 12u })
+            val p = sms.lastSentMultipartTextMessageParams; assertEquals("0491 570 006", p.destinationAddress); p.sentIntents.forEach { it.send(if (ok) android.app.Activity.RESULT_OK else 1) }; wait("what became of it") { sent.drop(n).any { it[1] == 12u } }; return sent.last { it[1] == 12u }[WatchTalk.WORDS] as String }
+        assertEquals("sent to Sam Sample: I'm late, sorry!", answered(true, 0)); assertEquals(listOf("I'm late, sorry!"), sms.lastSentMultipartTextMessageParams.parts); sms.clearLastSentMultipartTextMessageParams()
+        assertEquals("sent again, only answered again", "sent to Sam Sample: I'm late, sorry!", choose(0)); assertEquals(null, sms.lastSentMultipartTextMessageParams)
+        say("Text Sam Sample saying the gate is shut"); assertEquals("NOT sent to Sam Sample. The phone could not send it.", answered(false, 0)); assertEquals(listOf("the gate is shut"), sms.lastSentMultipartTextMessageParams.parts)
+        assertEquals("Say the message too, such as: text Sam I'm on my way.", say("Text Sam").first)
+        assertTrue(WatchTalk.bytes(say("Text Sam " + "鋼".repeat(200)).first) <= 90)
+        app.contentResolver; fake("com.android.contacts"); assertEquals("No contact matches Robin. Keep it?", say("Call Robin").first); assertEquals("No contact matches that. Keep it?", say("Text Robin I'm late").first)
     }
 
     @Test fun timeline() {
