@@ -179,15 +179,11 @@ def watch(pebble):
     press('send', "--ei 1 5 --es 3 s1 --es 10 'Note the gate is locked.'"); told('message', lambda d: d['data'].get('10') == 'note saved: the gate is locked')
     press('send', "--ei 1 5 --es 3 s2 --es 10 'Call nobody'"); offers = told('message', lambda d: 'Keep it?' in d['data'].get('10', ''))['data']['8']; assert offers.startswith('O\ts2.0\tadd as a task'), offers
     press('send', '--ei 1 6 --es 3 s2.0'); told('message', lambda d: d['data'].get('10') == 'task added: Call nobody')
-    # A call and a text with the screen off. The number is one that is kept free for films and tests.
+    # A text with the screen off. The number is one that is kept free for films and tests.
     for p in ('READ_CONTACTS', 'CALL_PHONE', 'SEND_SMS'): sh(f'pm grant {APP} android.permission.{p}')
     press('send', "--ei 1 5 --es 3 s3 --es 10 'Text 0491 570 006 the gate is locked'"); offers = told('message', lambda d: 'to?' in d['data'].get('10', ''))['data']['8']; assert offers == 'O\ts3.0\t0491570006\n', offers
     assert 'gate is locked' not in sh('content query --uri content://sms', ok=False), 'texted before anyone was picked'
     press('send', '--ei 1 6 --es 3 s3.0'); told('message', lambda d: d['data'].get('10') == 'sent to 0491570006: the gate is locked', 30)
-    press('send', "--ei 1 5 --es 3 s4 --es 10 'Call 0491 570 006'"); offers = told('message', lambda d: d['data'].get('10') == 'Call?')['data']['8']; assert offers.startswith('O\ts4.0\t0491570006\n'), offers
-    calls = lambda: re.findall(r'mCallState=([12])', sh('dumpsys telephony.registry')); assert not calls(), 'called before anyone was picked'
-    press('send', '--ei 1 6 --es 3 s4.0'); told('message', lambda d: d['data'].get('10') == 'calling 0491570006'); wait('there is no call', calls); time.sleep(3); shot('watch-call')
-    sh('input keyevent ENDCALL'); wait('the call goes on', lambda: not calls()); sh('input keyevent SLEEP')
     on(); press('close'); run('done'); see('[x] weld gate')
     run('options watch'); sh('logcat -c'); tap('turn off'); told('unpin'); see('turn on')
 
@@ -206,9 +202,19 @@ def crash():
     sh('input keyevent HOME', ok=False); see('app or command', 90)
     run('log'); see('stopped: '); shot('log')
 
-PARTS = [install, alarms, zone, missed, file, palace, computer, watch, restart, crash]
+def ring(pebble):
+    """a call spoken to CLI Watch while the screen is off"""
+    # Last of all, because the call leaves the launcher, and that can crash this Android.
+    adb('install', '-r', pebble); run('options watch'); tap('turn on'); see('on, with')
+    for p in ('READ_CONTACTS', 'CALL_PHONE', 'SEND_SMS'): sh(f'pm grant {APP} android.permission.{p}')
+    press('open'); told('message'); off()
+    press('send', "--ei 1 5 --es 3 r1 --es 10 'Call 0491 570 006'"); offers = told('message', lambda d: d['data'].get('10') == 'Call?')['data']['8']; assert offers.startswith('O\tr1.0\t0491570006\n'), offers
+    calls = lambda: re.findall(r'mCallState=([12])', sh('dumpsys telephony.registry')); assert not calls(), 'called before anyone was picked'
+    press('send', '--ei 1 6 --es 3 r1.0'); told('message', lambda d: d['data'].get('10') == 'calling 0491570006'); wait('there is no call', calls); time.sleep(3); shot('watch-call')
+
+PARTS = [install, alarms, zone, missed, file, palace, computer, watch, restart, crash, ring]
 # GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
-HALVES = {'first': [alarms, missed, watch, crash], 'second': [zone, file, palace, computer, restart]}
+HALVES = {'first': [alarms, missed, watch, crash, ring], 'second': [zone, file, palace, computer, restart]}
 assert sorted(f.__name__ for f in [install, *HALVES['first'], *HALVES['second']]) == sorted(f.__name__ for f in PARTS), 'each part has to be in one half'
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
@@ -224,7 +230,7 @@ def main(apk, pebble, *names):
     failed = []
     if names: choose(names)
     for f in PARTS:
-        a = {install: [apk], watch: [pebble]}.get(f, []); name = f.__doc__; start = time.time()
+        a = {install: [apk], watch: [pebble], ring: [pebble]}.get(f, []); name = f.__doc__; start = time.time()
         try: f(*a); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
         # Each part starts from the home screen, so the rest can still be tried.
         except Exception as e: failed.append(name); shot(f'failed-{len(failed)}'); print(f'[ ] {name}\n    {str(e)[:6000]}', flush=True); sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse', ok=False)
