@@ -199,7 +199,7 @@ def crash():
 
 PARTS = [install, alarms, zone, missed, file, palace, computer, watch, restart, crash]
 # GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
-HALVES = {'first': [alarms, watch, crash], 'second': [zone, missed, file, palace, computer, restart]}
+HALVES = {'first': [alarms, missed, watch, crash], 'second': [zone, file, palace, computer, restart]}
 assert sorted(f.__name__ for f in [install, *HALVES['first'], *HALVES['second']]) == sorted(f.__name__ for f in PARTS), 'each part has to be in one half'
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
