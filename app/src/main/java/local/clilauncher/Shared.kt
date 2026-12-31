@@ -20,10 +20,11 @@ object Torch {
     private var on = false
 
     /** Whether it is now on, or null if the camera is busy. */
-    fun flip(c: Context): Boolean? = try {
+    fun flip(c: Context): Boolean? = set(c, !on)
+    fun set(c: Context, to: Boolean): Boolean? = try {
         val m = c.getSystemService(CameraManager::class.java)
-        m.setTorchMode(m.cameraIdList.first { m.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }, !on)
-        on = !on; on
+        m.setTorchMode(m.cameraIdList.first { m.getCameraCharacteristics(it).get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }, to)
+        on = to; on
     } catch (e: Exception) { null }
 }
 

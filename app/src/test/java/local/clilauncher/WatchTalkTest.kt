@@ -14,7 +14,7 @@ class WatchTalkTest {
     private val now = LocalDateTime.of(2026, 12, 23, 12, 0)
     private var n = 0L
     private fun task(text: String, due: String? = null, repeat: String? = null) = Item("id${++n}", false, text, false, n, n).with("due", due).with("repeat", repeat)
-    private fun said(l: List<Item>, c: List<String> = emptyList()) = WatchTalk.lines(l, c, now).lines().dropLast(1).map { it.split('\t') }
+    private fun said(l: List<Item>, c: List<String> = emptyList()) = WatchTalk.lines(l, c, now).lines().dropLast(1).also { assertEquals("it can be spoken to", "S", it[0]) }.drop(1).map { it.split('\t') }
 
     @Test fun whatIsShown() {
         val today = now.toLocalDate()
@@ -24,7 +24,7 @@ class WatchTalkTest {
         assertEquals(listOf("C", "torch"), s[0]); assertEquals(listOf("C", "timer 10"), s[1]); assertEquals(listOf("M", "2"), s.last())
         assertEquals(listOf(listOf("l", "mon 2 nov", "old"), listOf("l", "yesterday", "paint"), listOf("", "", "today"), listOf("l", "08:00", "missed"), listOf("", "14:00", "order plate now"), listOf("d", "", "swept")), s.drop(2).dropLast(1).map { it.drop(2) })
         assertTrue(s.drop(2).dropLast(1).all { it[0] == "T" && Regex("[0-9a-f]{16}").matches(it[1]) })
-        assertEquals("", WatchTalk.lines(emptyList(), emptyList(), now))
+        assertEquals("S\n", WatchTalk.lines(emptyList(), emptyList(), now))
     }
 
     @Test fun itFitsTheWatch() {

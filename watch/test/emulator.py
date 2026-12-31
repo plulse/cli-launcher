@@ -10,15 +10,17 @@ from pathlib import Path
 from libpebble2.communication import PebbleConnection
 from libpebble2.communication.transports.qemu import MessageTargetQemu, QemuTransport
 from libpebble2.communication.transports.qemu.protocol import QemuBluetoothConnection, QemuButton
+from libpebble2.protocol.apps import AppRunState, AppRunStateStart
 from libpebble2.protocol.appmessage import AppMessage, AppMessageACK, AppMessageNACK, AppMessagePush, AppMessageTuple
 from libpebble2.protocol.system import SetUTC, TimeMessage
 from libpebble2.services.install import AppInstaller
 from libpebble2.services.screenshot import Screenshot
+from libpebble2.services.voice import SetupResult, TranscriptionResult, VoiceService
 
 HERE = Path(__file__).resolve().parent.parent
 APP = uuid.UUID('ef524b80-8723-4fef-86e3-692678ab2369')
-KIND, VERSION, ID, DONE, MINUTES, TIMER, COMMAND, LINES, SAID = range(1, 10)
-HELLO, TICK, SET_TIMER, RUN, STATE, SAY = 1, 2, 3, 4, 10, 11
+KIND, VERSION, ID, DONE, MINUTES, TIMER, COMMAND, LINES, SAID, WORDS = range(1, 11)
+HELLO, TICK, SET_TIMER, RUN, SPEAK, CHOOSE, STATE, SAY, HEARD = 1, 2, 3, 4, 5, 6, 10, 11, 12
 NOW = 1772582880  # 4 March 2026, 10:08 in Brisbane
 UTC, TEXT, NUMBER = 600, AppMessageTuple.Type.CString, AppMessageTuple.Type.Uint
 SDK = Path(os.environ.get('PEBBLE_SDK', Path.home() / '.local/share/pebble-sdk/SDKs/current'))
@@ -40,6 +42,8 @@ class Watch:
             '-drive', f'if=mtd,format=raw,file={flash}', '-audio', 'driver=none,id=audio0'], stdout=self.log, stderr=self.log)
         self.pebble = self.connect()
         self.pebble.register_endpoint(AppMessage, self.hear)
+        self.voice = VoiceService(self.pebble); self.speech = queue.Queue(); self.voice.register_handler('session_setup', lambda app, how: self.speech.put(app))
+        self.voice.register_handler('audio_stop', lambda: self.voice.send_dictation_result(TranscriptionResult.Success, [self.words], APP))
         self.pebble.send_packet(TimeMessage(message=SetUTC(unix_time=NOW, utc_offset=UTC, tz_name='Brisbane')))
 
     def connect(self):
@@ -77,6 +81,18 @@ class Watch:
         got = self.heard.get(timeout=10); want = {globals()[k]: v for k, v in what.items()}
         assert got == want, f'the watch said {got}, not {want}'
 
+    def speak(self, words, picture=None):
+        """Plays the Pebble app's part in turning speech into [words], and accepts them on the watch."""
+        app = self.speech.get(timeout=10); assert app == APP, app
+        self.words = words.split(' '); self.voice.send_session_setup_result(SetupResult.Success, app); time.sleep(1); self.voice.send_stop_audio()
+        # The words appear one after another, and can be accepted once they are all there.
+        time.sleep(2 + len(words) / 25)
+        if picture: self.shot(picture)
+        self.press('Select')
+
+    def spoken(self, words):
+        got = self.heard.get(timeout=10); assert got.pop(ID), 'no id'; assert got == {KIND: SPEAK, WORDS: words}, f'the watch said {got}'
+
     def silent(self, seconds=1):
         time.sleep(seconds); assert self.heard.empty(), f'the watch said {self.heard.get()}'
 
@@ -89,6 +105,8 @@ class Watch:
     def bluetooth(self, on): self.pebble.transport.send_packet(QemuBluetoothConnection(connected=on), target=MessageTargetQemu())
 
     def install(self, pbw): AppInstaller(self.pebble, str(pbw)).install(); time.sleep(1.5)
+
+    def open(self): self.pebble.send_packet(AppRunState(data=AppRunStateStart(uuid=APP))); time.sleep(1.5)
 
     def shot(self, name):
         from PIL import Image
@@ -103,6 +121,24 @@ class Watch:
 COMMANDS = 'C\ttorch\nC\ttimer 10\nC\tnext\n'
 DAY = (COMMANDS + 'T\t0123456789abcdef\tl\tyesterday\torder 6mm plate\nT\taaaabbbbccccdddd\t\t14:00\tring the galvaniser about the balustrade\n'
        'T\t1111222233334444\t\t\t鋼材を注文\nT\t5555666677778888\td\t\tsweep #shop\nM\t4\n')
+
+
+def speech(w):
+    """Closes CLI Watch and opens it again, now with a launcher that can be spoken to."""
+    w.refuse = False; w.press('Back'); time.sleep(1); w.open(); w.expect(KIND=HELLO, VERSION=1)
+    w.state('S\n' + DAY); w.shot('speak'); w.press('Select'); w.speak('Add a task to order plate on Friday.', 'dictated'); w.spoken('Add a task to order plate on Friday.')
+    w.send(KIND=HEARD, WORDS='task added: order plate, due fri 6 mar', LINES=''); w.shot('spoken'); w.press('Back')
+    # Not understood, so it is offered. The first try to choose fails.
+    w.press('Select'); w.speak('Call Sam'); w.spoken('Call Sam')
+    w.send(KIND=HEARD, WORDS="I can't do that. Keep it?", LINES='O\ta.0\tadd as a task\nO\ta.1\tsave as a note\n'); w.shot('offered')
+    w.press('Down'); w.refuse = True; w.press('Select'); w.expect(KIND=CHOOSE, ID='a.1'); time.sleep(.5); w.shot('choose-again')
+    w.refuse = False; w.press('Select'); w.expect(KIND=CHOOSE, ID='a.1'); w.send(KIND=HEARD, WORDS='note saved: Call Sam', LINES=''); w.press('Back')
+    # What can't be sent is kept, also when the app is closed, and goes out later with the same id.
+    long = 'Note ' + ' '.join(['鋼材'] * 60); w.refuse = True; w.press('Select'); w.speak(long); one = w.heard.get(timeout=10); time.sleep(.5); w.shot('unsent')
+    assert len(one[WORDS]) > 100 and long.startswith(one[WORDS]), one
+    w.press('Back'); time.sleep(1); w.refuse = False; w.open(); w.expect(KIND=HELLO, VERSION=1); w.state('S\n' + DAY); w.shot('kept')
+    w.press('Select'); two = w.heard.get(timeout=10); assert one == two, (one, two); time.sleep(.5); w.shot('speak-again')
+    w.send(KIND=HEARD, WORDS='Which one is done?', LINES='O\tb.0\tring the galvaniser about the balustrade\nO\tb.1\t鋼材を注文\n'); w.shot('which'); w.press('Back'); w.silent()
 
 
 def main():
@@ -128,6 +164,7 @@ def main():
         w.state(COMMANDS + ''.join(f'T\t{i:016d}\tl\t{"when " * 4}\t{"w" * 111}\n' for i in range(24)))  # 3,900 bytes
         w.shot('full')
         w.refuse = True; w.press('Up', 9); w.press('Select'); w.heard.get(timeout=10); time.sleep(.5); w.shot('refused')
+        speech(w)
         print('emulator: all passed, pictures in', w.shots)
     finally: w.stop()
 

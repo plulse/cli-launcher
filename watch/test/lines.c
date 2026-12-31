@@ -15,6 +15,17 @@ int main(void) {
   assert(!strcmp(list.tasks[1].words, "sweep #shop") && list.tasks[1].done && !list.tasks[1].late && !*list.tasks[1].when);
   assert(!strcmp(list.tasks[2].words, "鋼材を注文") && !strcmp(list.commands[1], "timer 10"));
 
+  assert(!list.listens && !list.choice_count);
+
+  read_text("S\nO\ts1.0\tadd as a task\nO\t\tno id\nO\ts1.1\nO\ts1.2\t鋼材\n");
+  assert(list.listens && list.choice_count == 2 && !strcmp(list.choices[0].id, "s1.0") && !strcmp(list.choices[1].words, "鋼材"));
+
+  char some[8];
+  lines_copy(some, "abc", 8); assert(!strcmp(some, "abc"));
+  lines_copy(some, "abcdefgh", 8); assert(!strcmp(some, "abcdefg"));
+  lines_copy(some, "鋼材を", 8); assert(!strcmp(some, "鋼材"));
+  lines_copy(some, "鋼材", 7); assert(!strcmp(some, "鋼材"));
+
   read_text("");
   assert(!list.task_count && !list.command_count && !list.more);
 

@@ -26,6 +26,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -36,10 +37,12 @@ import kotlin.time.Instant
 /** What CLI Watch and the launcher say to each other, as watch/messages.md has it. No Android in this part. */
 object WatchTalk {
     const val VERSION = 1
-    const val KIND = 1; const val RULES = 2; const val ID = 3; const val DONE = 4; const val MINUTES = 5; const val TIMER = 6; const val COMMAND = 7; const val LINES = 8; const val SAID = 9
-    const val HELLO = 1; const val TICK = 2; const val SET_TIMER = 3; const val RUN = 4; const val STATE = 10; const val ANSWER = 11
+    const val KIND = 1; const val RULES = 2; const val ID = 3; const val DONE = 4; const val MINUTES = 5; const val TIMER = 6; const val COMMAND = 7; const val LINES = 8; const val SAID = 9; const val WORDS = 10
+    const val HELLO = 1; const val TICK = 2; const val SET_TIMER = 3; const val RUN = 4; const val SPEAK = 5; const val CHOOSE = 6; const val STATE = 10; const val ANSWER = 11; const val HEARD = 12
     const val LONGEST_COMMAND = 30
     const val LONGEST_ANSWER = 60
+    const val LONGEST_WORDS = 500
+    const val LONGEST_CHOICE = 90
     private const val MOST_TASKS = 30
     private const val MOST_BYTES = 4000
 
@@ -63,7 +66,7 @@ object WatchTalk {
     }
 
     fun lines(l: List<Item>, commands: List<String>, now: LocalDateTime): String {
-        val today = now.toLocalDate(); val head = commands.joinToString("") { "C\t$it\n" }
+        val today = now.toLocalDate(); val head = "S\n" + commands.joinToString("") { "C\t$it\n" }
         val open = Notebook.live(l, false).count { !it.ticked(today) }
         var left = open; var out = head; var n = 0
         for (t in tasks(l, now)) {
@@ -178,9 +181,60 @@ object Watch {
                     go(c) { with(c) { p -> send(p, it, mapOf(WatchTalk.KIND to number(WatchTalk.ANSWER), WatchTalk.SAID to PebbleDictionaryItem.Text(WatchTalk.fit(said, WatchTalk.LONGEST_ANSWER)))) } }
                 }
             }
+            WatchTalk.SPEAK -> {
+                val id = t(WatchTalk.ID)?.takeIf { it.isNotEmpty() } ?: return false; val words = t(WatchTalk.WORDS)?.takeIf { it.isNotBlank() } ?: return false
+                // The same words sent again, because the watch didn't hear that they had arrived, are answered again but not done again.
+                if (id != spoken) { spoken = id; offered = emptyMap(); reply = null; hear(c, s, words) }
+                reply?.let { tell(c, it) }
+            }
+            WatchTalk.CHOOSE -> {
+                val id = t(WatchTalk.ID) ?: return false
+                if (id != chosen) { val f = offered[id]; offered = emptyMap(); chosen = id; reply = Reply(f?.invoke() ?: "That was a while ago. Say it again.") }
+                reply?.let { tell(c, it) }
+            }
             else -> return false
         }
         changed(c); return true
+    }
+
+    // ---- what was said there
+
+    /** What to show, and what can be chosen under it. */
+    private class Reply(val words: String, val choices: List<Pair<String, String>> = emptyList())
+    private var spoken = ""
+    private var chosen = ""
+    private var reply: Reply? = null
+    private var offered = emptyMap<String, () -> String>()
+
+    private fun tell(c: Context, r: Reply) = go(c) { with(c) { p -> send(p, it, mapOf(WatchTalk.KIND to number(WatchTalk.HEARD), WatchTalk.WORDS to PebbleDictionaryItem.Text(WatchTalk.fit(r.words, if (r.choices.isEmpty()) WatchTalk.LONGEST_WORDS else WatchTalk.LONGEST_CHOICE)),
+        WatchTalk.LINES to PebbleDictionaryItem.Text(r.choices.joinToString("") { (id, words) -> "O\t$id\t${WatchTalk.fit(words, WatchTalk.LONGEST_CHOICE)}\n" }))) } }
+    private fun offer(words: String, l: List<Pair<String, () -> String>>) { val all = l.mapIndexed { i, (what, f) -> Triple("$spoken.$i", what, f) }; offered = all.associate { it.first to it.third }; reply = Reply(words, all.map { it.first to it.second }) }
+
+    /** Only one of the owner's own commands that does nothing more than the rest that can be said. So not clear, wifi off or a routine with those in it. */
+    private fun sayable(s: Store, q: String): Boolean = when (q) { in s.routines -> s.routines.getValue(q).lines().all { it.lowercase() !in s.routines && sayable(s, it) }; in s.lists -> true; else -> Cmd.parse(q).let { alone(it) && it !is Cmd.Clear && it !is Cmd.Switch } }
+
+    /** Anyone can speak to a watch and speech is easily misheard, so this adds things and answers, but deletes nothing and changes no settings. What it doesn't understand is offered as a task or note, so that nothing said is lost. */
+    private fun hear(c: Context, s: Store, words: String) {
+        val q = words.trim().trimEnd('.', '!', '?').lowercase(); val own = q.removePrefix("run ").trim()
+        if (own in s.watchCommands && (own in s.routines || own in s.lists) && sayable(s, own)) { scope.launch { reply = Reply(try { run(c, own) } catch (e: CancellationException) { throw e } catch (e: Exception) { "that did not work" }); tell(c, reply!!) }; return }
+        val now = LocalDateTime.now(); val book = Notebook(s)
+        fun task(p: Plan): String { book.add(false, p.text, p.due, p.repeat); return "task added: ${p.text}" + p.words(now).let { if (it.isEmpty()) "" else ", $it" } }
+        fun note(t: String): String { book.add(true, t); return "note saved: $t" }
+        fun keep(why: String) = offer(why, listOf("add as a task" to { task(Speech.plan(words, now)) }, "save as a note" to { note(words.trim()) }))
+        reply = Reply(when (val h = Speech.read(words, now)) {
+            is Heard.Task -> task(h.plan)
+            is Heard.Note -> note(h.text)
+            is Heard.Timer -> { Timer.set(c, if (h.minutes == 0.0) 0 else System.currentTimeMillis() + (h.minutes * 60_000).toLong()); if (h.minutes == 0.0) "timer off" else "timer set, until " + now.plusSeconds((h.minutes * 60).toLong()).format(DateTimeFormatter.ofPattern("HH:mm")) }
+            is Heard.Torch -> when (if (h.on == null) Torch.flip(c) else Torch.set(c, h.on)) { true -> "torch on"; false -> "torch off"; null -> "the torch is in use" }
+            is Heard.Music -> { Music(c) {}.press(when (h.key) { "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "prev" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE; else -> KeyEvent.KEYCODE_MEDIA_PLAY }); "music: ${h.key}" }
+            is Heard.Answer -> h.text
+            is Heard.Tick -> { val l = Speech.find(h.words, book.tasks.filter { !it.ticked(now.toLocalDate()) }).take(4)
+                return if (l.isEmpty()) keep("No open task has that. Keep it?") else offer("Which one is done?", l.map { i -> i.short(now.toLocalDate()) to {
+                    // It may have been ticked on the phone in the meantime.
+                    val open = book.tasks.firstOrNull { it.id == i.id && it.due == i.due && !it.ticked(LocalDate.now()) }
+                    if (open == null) "that one is not open any more" else book.tick(open.id).let { next -> "done: ${open.text}" + if (next == null) "" else ", $next" } } }) }
+            Heard.Unknown -> return keep("I can't do that. Keep it?")
+        })
     }
 
     // ---- commands that need no screen

@@ -525,6 +525,7 @@ open class MainActivity : Activity() {
         } else {
             o.addView(text(if (store.watchError.isNotEmpty()) "Last time ${store.watchError}." else store.watchPins.size.let { "on, with ${if (it == 1) "1 task" else "$it tasks"} on the timeline" }, if (store.watchError.isEmpty()) DIM else WARN))
             o.addView(row("commands", store.watchCommands.joinToString(", ")) { chooseWhich(watchSlots) })
+            o.addView(text("Press speak on the watch and say, such as: task order plate friday 2pm, note gate is 2.4 m, timer 10 minutes, torch on, what is 12 times 3, or tick off order plate. The Pebble app turns it into words. It may use the internet for that, which its own settings decide.", DIM))
             o.addView(row("turn off", label(store.watch)) { Watch.stop(this); watch() })
         }
     }

@@ -102,6 +102,34 @@ class WatchTest : Screen() {
         type("options watch"); tap("commands"); shot("watch-commands"); tap("watch 3"); shot("watch-choose"); assertTrue("leave can't run there now", "site" in texts() && "leave" !in texts()); tap("bluetooth off"); assertEquals("bluetooth off", store.watchCommands[2])
     }
 
+    @Test fun speaking() {
+        pebbleApp(); assertFalse("still off", message(1 to 5, 3 to "a", 10 to "note hello")); on(); assertTrue(book.notes.isEmpty()); val today = LocalDate.now()
+        fun heard(f: () -> Boolean): Map<Int, Any> { val n = sent.size; assertTrue(f()); wait("an answer") { sent.drop(n).any { it[1] == 12u } }; return sent.last { it[1] == 12u } }
+        var k = 0
+        fun say(q: String) = heard { message(1 to 5, 3 to "s${++k}", 10 to q) }
+        fun Map<Int, Any>.words() = this[WatchTalk.WORDS] as String
+        fun Map<Int, Any>.choices() = (this[WatchTalk.LINES] as String).lines().dropLast(1).map { it.split('\t') }.onEach { assertEquals("O", it[0]) }.associate { it[2] to it[1] }
+        fun choose(id: String) = heard { message(1 to 6, 3 to id) }.words()
+        assertFalse(message(1 to 5, 10 to "note hello")); assertFalse(message(1 to 5, 3 to "x", 10 to " ")); assertFalse(message(1 to 6))
+        assertEquals("note saved: the gate is 2.4 m wide", say("Note the gate is 2.4 m wide.").words())
+        repeat(2) { assertEquals("sent twice", "note saved: once", heard { message(1 to 5, 3 to "same", 10 to "note once") }.words()) }; assertEquals(listOf("the gate is 2.4 m wide", "once"), book.notes.map { it.text })
+        assertEquals("task added: sweep the shop, due today", say("Add a task to sweep the shop today.").words()); assertEquals("12 * 3 = 36", say("What's 12 times 3?").words()); assertEquals("", say("What's 12 times 3?")[WatchTalk.LINES])
+        wait("the new task") { states().isNotEmpty() && lines().any { it[4] == "sweep the shop" } }; assertTrue((states().last()[WatchTalk.LINES] as String).startsWith("S\n"))
+        assertTrue(say("Set a timer for 10 minutes").words().startsWith("timer set, until ")); assertTrue(store.timerEnd - System.currentTimeMillis() in 590_000..600_000); assertEquals("timer off", say("Cancel the timer").words()); assertEquals(0L, store.timerEnd)
+        // Nothing is ticked before one is chosen, and only once.
+        book.add(false, "sweep the yard"); val which = say("Tick off sweep the shop"); assertEquals("Which one is done?", which.words()); assertEquals(listOf("sweep the shop", "sweep the yard"), which.choices().keys.toList()); assertTrue(book.tasks.none { it.done })
+        val id = which.choices().getValue("sweep the shop"); repeat(2) { assertEquals("done: sweep the shop", choose(id)) }; assertEquals(listOf("sweep the shop"), book.tasks.filter { it.ticked(today) }.map { it.text })
+        assertEquals("That was a while ago. Say it again.", choose(which.choices().getValue("sweep the yard")))
+        // Anything else is offered, and never done.
+        val s = say("Call Sam tomorrow"); assertEquals("I can't do that. Keep it?", s.words()); assertEquals("task added: Call Sam, due tomorrow", choose(s.choices().getValue("add as a task")))
+        assertEquals("note saved: Delete all my notes.", choose(say("Delete all my notes.").choices().getValue("save as a note"))); assertEquals(3, book.notes.size)
+        assertEquals("No open task has that. Keep it?", say("I finished the roof").words())
+        // The owner's own words, if they are chosen for the watch and do nothing that can't be said.
+        type("list site = tape, camera"); assertTrue(say("site").words().startsWith("I can't")); type("watch 2 site"); assertEquals("site: 2 tasks added", say("Run site.").words())
+        type("routine leave = wifi off, note left"); type("watch 1 leave"); assertTrue("it changes a setting", say("leave").words().startsWith("I can't")); assertEquals("chosen, but not by voice", true, "clear" in store.watchCommands && say("clear").words().startsWith("I can't"))
+        assertTrue(WatchTalk.bytes(say("note " + "鋼".repeat(400)).words()) <= 500); assertEquals("鋼".repeat(400), book.notes.last().text)
+    }
+
     @Test fun timeline() {
         pebbleApp(); answer = TimelineResult.FailedNoPermissions; val at = LocalDateTime.now().plusDays(1).withNano(0).withSecond(0)
         val id = book.add(false, "order plate", Due(at, true)).single(); on(); wait("the reason") { "refused" in store.watchError }; type("options watch"); shot("watch-refused"); assertTrue(texts().any { "the Pebble app refused" in it })

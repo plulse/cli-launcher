@@ -27,6 +27,11 @@ void lines_read(List *list, char *text) {
     } else if (!strcmp(kind, "C")) {
       char *command = piece(&line, '\t');
       if (command && *command && list->command_count < MAX_COMMANDS) list->commands[list->command_count++] = command;
+    } else if (!strcmp(kind, "S")) {
+      list->listens = true;
+    } else if (!strcmp(kind, "O")) {
+      char *id = piece(&line, '\t'), *words = piece(&line, '\t');
+      if (words && *id && list->choice_count < MAX_CHOICES) list->choices[list->choice_count++] = (Choice) { .id = id, .words = words };
     } else if (!strcmp(kind, "M")) {
       char *number = piece(&line, '\t');
       if (number) list->more = atoi(number);
@@ -46,4 +51,15 @@ void lines_time(char *out, int seconds) {
   if (seconds < 0) seconds = 0;
   if (seconds >= 3600) snprintf(out, 12, "%d:%02d:%02d", seconds / 3600 % 1000, seconds / 60 % 60, seconds % 60);
   else snprintf(out, 12, "%d:%02d", seconds / 60, seconds % 60);
+}
+
+void lines_copy(char *out, const char *text, int size) {
+  int n = strlen(text);
+  if (n >= size) {
+    n = size - 1;
+    // Bytes from 80 to BF belong to the letter before them.
+    while (n > 0 && ((unsigned char) text[n] & 0xC0) == 0x80) n--;
+  }
+  memcpy(out, text, n);
+  out[n] = 0;
 }
