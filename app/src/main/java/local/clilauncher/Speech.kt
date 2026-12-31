@@ -14,12 +14,16 @@ sealed interface Heard {
     data class Timer(val minutes: Double) : Heard
     data class Music(val key: String) : Heard
     data class Answer(val text: String) : Heard
+    /** Nobody is called or texted before the user has said who is meant. */
+    data class Call(val who: String, val speaker: Boolean) : Heard
+    /** A name and then the message, which only the contacts can tell apart. See [Speech.splits]. */
+    data class Text(val words: String) : Heard
     data object Unknown : Heard
 }
 
 /**
  * Reads speech that the Pebble app turned into text. People say it in many ways, with capitals and full stops that nobody typed, so this is looser than [Cmd.parse].
- * It only knows what is safe while the phone is locked. Everything else is [Heard.Unknown], and the user is asked whether to keep it. No Android in this part.
+ * It only knows what is safe while the phone is locked, and calls and texts, which are asked about first. Everything else is [Heard.Unknown], and the user is asked whether to keep it. No Android in this part.
  */
 object Speech {
     private fun re(s: String) = Regex(s, RegexOption.IGNORE_CASE)
@@ -37,6 +41,22 @@ object Speech {
     private const val LONG = "(?:$N hours?)?(?:(?: and)? ?$N minutes?)?(?:(?: and)? ?$N seconds?)?"
     private val timers = listOf(re("(?:(?:set|start|make) )?(?:an? |the |my )?timer(?: for| to| of)? $LONG"), re("(?:(?:set|start|make) )?(?:an? |the |my )?$LONG timer"), re("(?:set )?timer()(?: for)? $N()"))
 
+    private val call = re("(?:make a (?:phone )?call to|give(?= .+ a (?:call|ring)$)|call|ring|phone|dial)(?: up)? (.+?)(?: a (?:call|ring))?( on (?:the )?(?:speaker|speakerphone|loudspeaker))?")
+    private val text = re("(?:send )?(?:an? )?(?:new )?(?:text|sms|message)(?: message)?(?: to)?[:,]? (.+)|send (.+?) an? (?:text|sms|message)(?: message)?[:,]? (.+)")
+    private val saying = re("(.+?)[:,]? (?:saying|to say|and say)(?: that)?[:,]? (.+)")
+
+    /** Every way to part a name from a message, the likeliest first. An empty message means that only a name was said. */
+    fun splits(words: String): List<Pair<String, String>> {
+        saying.matchEntire(words)?.takeIf { it.groupValues[1].count { c -> c == ' ' } < 4 }?.let { return listOf(it.groupValues[1] to it.groupValues[2]) }
+        People.number(words)?.let { return listOf(words to "") }
+        val w = words.split(' ')
+        // Digits at the start are a number, up to the first word that isn't one.
+        w.takeWhile { People.number("0$it 0") != null }.let { if (it.isNotEmpty() && People.number(it.joinToString(" ")) != null) return listOf(it.joinToString(" ").trimEnd(',') to w.drop(it.size).joinToString(" ")) }
+        // A pause after the name can be written as a comma, but the first comma can also be in the message.
+        val pause = w.take(4).indexOfFirst { it.endsWith(',') || it.endsWith(':') }.let { if (it < 0) emptyList() else listOf(w.take(it + 1).joinToString(" ").trimEnd(',', ':') to w.drop(it + 1).joinToString(" ")) }
+        return pause + (minOf(w.size, 4) downTo 1).map { k -> w.take(k).joinToString(" ").trimEnd(',', ':') to w.drop(k).joinToString(" ").replace(re("^that (?=.)"), "") }
+    }
+
     fun read(said: String, now: LocalDateTime): Heard {
         val s = said.trim().replace(Regex("\\s+"), " ").replace('’', '\''); val q = tidy(s)
         fun Regex.of() = matchEntire(q)?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }
@@ -46,6 +66,8 @@ object Speech {
         torch.matchEntire(q)?.let { m -> return Heard.Torch(m.groupValues.drop(1).firstOrNull { it.isNotEmpty() }?.let { it.lowercase() == "on" }) }
         music.firstOrNull { it.first.matches(q) }?.let { return Heard.Music(it.second) }
         answer(q)?.let { return Heard.Answer(it) }
+        call.matchEntire(q)?.destructured?.let { (who, loud) -> return Heard.Call(who, loud.isNotEmpty()) }
+        text.matchEntire(q)?.destructured?.let { (a, who, b) -> return Heard.Text((if (who.isEmpty()) a else "$who, $b") + s.takeLastWhile { it in "?!." }.take(1)) }
         tick.of()?.let { return Heard.Tick(it) }
         return Heard.Unknown
     }

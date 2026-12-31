@@ -48,6 +48,17 @@ class SpeechTest {
         "Convert 100 kilometres per hour to miles per hour" to "62.137 mph", "20 degrees Celsius in Fahrenheit" to "68 f", "What is the weight of 2400 by 1200 by 6 mm steel" to Plate.weigh("2400x1200x6 steel"), "Weight 310 UB 40.4 6 metres" to Sections.weigh("310ub40.4 6m"),
         "Tap M12" to Bolts.tap("m12"), "What's the tapping drill for an M12?" to Bolts.tap("m12"), "What is 5" to Heard.Unknown) { hear(it).let { a -> (a as? Heard.Answer)?.text ?: a } }
 
+    @Test fun callsAndTexts() {
+        check("Call Sam." to Heard.Call("Sam", false), "Please ring Sam Sample on speaker" to Heard.Call("Sam Sample", true), "Give Sam a call" to Heard.Call("Sam", false), "Call 0491 570 006" to Heard.Call("0491 570 006", false),
+            "Add a task to call Sam" to Heard.Task(Plan("call Sam", null, null)), "Text Sam I'm late." to Heard.Text("Sam I'm late."), "Send a text message to Sam saying are you there?" to Heard.Text("Sam saying are you there?"), "Send Sam a message I'm late" to Heard.Text("Sam, I'm late"),
+            "Note text Sam" to Heard.Note("text Sam"), "Remind me to call Sam" to Heard.Task(Plan("call Sam", null, null)), "call" to Heard.Unknown, "text" to Heard.Unknown) { hear(it) }
+        assertEquals(listOf("Sam I'm late now" to "", "Sam I'm late" to "now", "Sam I'm" to "late now", "Sam" to "I'm late now"), Speech.splits("Sam I'm late now"))
+        assertEquals(listOf("Sam Sample" to "are you there?"), Speech.splits("Sam Sample saying are you there?")); assertEquals("Sam" to "the gate, it's shut", Speech.splits("Sam, the gate, it's shut").first()); assertEquals("Sam" to "I'm late, sorry", Speech.splits("Sam I'm late, sorry").last())
+        assertEquals(listOf("0491 570 006" to "on my way"), Speech.splits("0491 570 006 on my way")); assertEquals("I'm late", Speech.splits("Sam that I'm late").last().second)
+        assertEquals("0491570006", People.number("0491 570 006")); assertEquals(null, People.number("Sam")); assertEquals(null, People.number("12"))
+        assertTrue(People.same("sam", "Sam Sample")); assertTrue(People.same("Zoë O'Neil", "O’Neil, Zoe")); assertTrue(!People.same("Sam will", "Sam Williams")); assertTrue(!People.same(".", "Sam"))
+    }
+
     @Test fun ticking() {
         check("Tick off order plate." to Heard.Tick("order plate"), "Mark sweep the shop as done" to Heard.Tick("sweep the shop"), "I've finished the timesheet" to Heard.Tick("the timesheet"), "The bins are done" to Heard.Tick("The bins")) { hear(it) }
         val l = listOf("order 6mm plate", "sweep #shop", "order bolts", "ring Sam").mapIndexed { i, s -> Item("$i", false, s, false, i.toLong(), 0) }
@@ -56,7 +67,7 @@ class SpeechTest {
     }
 
     /** Nothing that needs an unlocked phone, or can't be undone, is ever understood. */
-    @Test fun nothingElse() { for (s in listOf("Call Sam", "Text Sam I'm late", "Delete all my notes", "note", "Kill Spotify", "Open the camera", "Turn wifi off", "Clear", "clear notifications", "options", "web steel prices", "uninstall Maps", "", "...", "note del 1".removePrefix("note "), "What is on tomorrow?", "鋼材を注文")) assertEquals(s, Heard.Unknown, hear(s))
+    @Test fun nothingElse() { for (s in listOf("Delete all my notes", "note", "Kill Spotify", "Open the camera", "Turn wifi off", "Clear", "clear notifications", "options", "web steel prices", "uninstall Maps", "", "...", "note del 1".removePrefix("note "), "What is on tomorrow?", "鋼材を注文")) assertEquals(s, Heard.Unknown, hear(s))
         assertEquals("a note, not a command", Heard.Note("del 1"), hear("note del 1")); assertTrue(hear("x ".repeat(3000)) == Heard.Unknown) }
 
     @Test fun numbers() = check("twenty-five" to "25", "one hundred and twenty five" to "125", "two thousand four hundred" to "2400", "three point one four" to "3.14", "one two" to "1 2", "a hundred bolts" to "100 bolts", "someone" to "someone", "one point five metres" to "1.5 metres") { Speech.digits(it) }

@@ -138,6 +138,10 @@ def speech(w):
     w.send(KIND=HEARD, WORDS="I can't do that. Keep it?", LINES='O\ta.0\tadd as a task\nO\ta.1\tsave as a note\n'); w.shot('offered')
     w.press('Down'); w.refuse = True; w.press('Select'); w.expect(KIND=CHOOSE, ID='a.1'); time.sleep(.5); w.shot('choose-again')
     w.refuse = False; w.press('Select'); w.expect(KIND=CHOOSE, ID='a.1'); w.send(KIND=HEARD, WORDS='note saved: Call Sam', LINES=''); w.press('Back')
+    # A text, with the message above the people it could go to.
+    w.press('Select'); w.speak("Text Sam I'm on my way."); w.spoken("Text Sam I'm on my way.")
+    w.send(KIND=HEARD, WORDS='Send "I\'m on my way." to?', LINES='O\tt.0\tSam Sample mobile 0491 570 006\nO\tt.1\tSam Sample home 07 5550 0100\n'); w.shot('text'); w.press('Select'); w.expect(KIND=CHOOSE, ID='t.0')
+    w.send(KIND=HEARD, WORDS="sent to Sam Sample: I'm on my way.", LINES=''); w.shot('texted'); w.press('Back')
     # What can't be sent is kept, also when the app is closed, and goes out later with the same id.
     long = 'Note ' + ' '.join(['鋼材'] * 60); w.refuse = True; w.press('Select'); w.speak(long); one = w.heard.get(timeout=10); time.sleep(.5); w.shot('unsent')
     assert len(one[WORDS]) > 100 and long.startswith(one[WORDS]), one

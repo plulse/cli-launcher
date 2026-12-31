@@ -525,10 +525,16 @@ open class MainActivity : Activity() {
         } else {
             o.addView(text(if (store.watchError.isNotEmpty()) "Last time ${store.watchError}." else store.watchPins.size.let { "on, with ${if (it == 1) "1 task" else "$it tasks"} on the timeline" }, if (store.watchError.isEmpty()) DIM else WARN))
             o.addView(row("commands", store.watchCommands.joinToString(", ")) { chooseWhich(watchSlots) })
-            o.addView(text("Press speak on the watch and say, such as: task order plate friday 2pm, note gate is 2.4 m, timer 10 minutes, torch on, what is 12 times 3, or tick off order plate. The Pebble app turns it into words. It may use the internet for that, which its own settings decide.", DIM))
+            val no = People.missing(this)
+            o.addView(row("calls and texts", if (no.isEmpty()) "on" else "off, press to allow") { if (no.isNotEmpty()) allowPeople() else tell("On. To turn it off, take the permissions away in Android's settings for CLI Launcher.", DIM) })
             o.addView(row("turn off", label(store.watch)) { Watch.stop(this); watch() })
+            o.addView(text("Press speak on the watch and say, such as: task order plate friday 2pm, note gate is 2.4 m, timer 10 minutes, torch on, what is 12 times 3, or tick off order plate. The Pebble app turns it into words. It may use the internet for that, which its own settings decide.", DIM))
+            o.addView(text("With calls and texts on, you can also say: call Sam, or: text Sam I'm on my way. You pick the person on the watch before anyone is called or texted. A call runs through the phone, its speaker or a headset. Texts are ordinary SMS, and can cost money.", DIM))
         }
     }
+    /** One permission after the other. */
+    private fun allowPeople() { val p = People.missing(this).firstOrNull(); if (p == null) { watch(); return }
+        ask(p, when (p) { Manifest.permission.CALL_PHONE -> "phone calls"; Manifest.permission.SEND_SMS -> "texts. If Android didn't ask, open its settings for CLI Launcher, press the three dots and allow restricted settings"; else -> "contacts, to find who you mean" }) { allowPeople() } }
     private fun label(pkg: String) = runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString().lowercase() }.getOrDefault(pkg)
 
     // ---- the prompt over another app
