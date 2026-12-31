@@ -80,6 +80,15 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Only what Gradle downloads, and only from this workflow. Nothing that was built is kept, so each release is
+      # still built from its own code. GitHub drops it after a week without a release, or when a version in it changes.
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ~/.gradle/wrapper/dists
+            ~/.gradle/caches/modules-2
+            !~/.gradle/caches/modules-2/*.lock
+          key: release-downloads-${{ hashFiles('**/*.gradle.kts', 'gradle/wrapper/gradle-wrapper.properties') }}
       - name: Build and sign
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
