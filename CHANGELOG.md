@@ -1,3 +1,6 @@
+## 1.21.1 (build 31), 2026-12-31
+Fixes streaks. A new task that was first done before the day it was due no longer goes back to 1 the next time, with a day marked as missed that wasn't. A task with a target, such as gym 5 times a week, now shows 3/5 this week until its first full week, instead of 0 weeks in a row. streaks is the same as streak.
+
 ## 1.21.0 (build 30), 2026-12-29
 Mark off a task on a day you forgot to: hold it in the task list, press did and tap one of the last 7 days, or type did gym yesterday or did gym fri. did gym asks which day, and did alone lists your tasks for yesterday. It counts as done on that day in streaks, targets and the weekly review. How often a task repeats now comes first, such as every day, due today, where a target shows 3/5 this week, and also shows in short lists.
 
