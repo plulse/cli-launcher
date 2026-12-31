@@ -26,6 +26,11 @@ UTC, TEXT, NUMBER = 600, AppMessageTuple.Type.CString, AppMessageTuple.Type.Uint
 SDK = Path(os.environ.get('PEBBLE_SDK', Path.home() / '.local/share/pebble-sdk/SDKs/current'))
 
 
+class Voice(VoiceService):
+    """libpebble2 stops listening to the watch altogether when sound still comes in after the end of a session, which happens on a slow computer."""
+    def _handle_audio_frame(self, session_id, frame_data): pass
+
+
 class Watch:
     def __init__(self, shots):
         self.shots = Path(shots); self.shots.mkdir(parents=True, exist_ok=True)
@@ -42,7 +47,7 @@ class Watch:
             '-drive', f'if=mtd,format=raw,file={flash}', '-audio', 'driver=none,id=audio0'], stdout=self.log, stderr=self.log)
         self.pebble = self.connect()
         self.pebble.register_endpoint(AppMessage, self.hear)
-        self.voice = VoiceService(self.pebble); self.speech = queue.Queue(); self.voice.register_handler('session_setup', lambda app, how: self.speech.put(app))
+        self.voice = Voice(self.pebble); self.speech = queue.Queue(); self.voice.register_handler('session_setup', lambda app, how: self.speech.put(app))
         self.voice.register_handler('audio_stop', lambda: self.voice.send_dictation_result(TranscriptionResult.Success, [self.words], APP))
         self.pebble.send_packet(TimeMessage(message=SetUTC(unix_time=NOW, utc_offset=UTC, tz_name='Brisbane')))
 
