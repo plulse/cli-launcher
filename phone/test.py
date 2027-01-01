@@ -237,9 +237,18 @@ def ring():
     press('send', '--ei 1 6 --es 3 r1.0'); told('message', lambda d: d['data'].get('10') == 'calling 0491570006'); wait('there is no call', calls); time.sleep(3); shot('watch-call')
     sh('input keyevent ENDCALL'); wait('the call goes on', lambda: not calls()); on(); home(); see('app or command')
 
-PARTS = [install, alarms, zone, missed, file, palace, computer, large, watch, restart, crash, ring]
+def leave():
+    """apps are left 40 times"""
+    pid = sh('pidof system_server').strip(); n = 0
+    for i in range(40):
+        for a in ('android.settings.SETTINGS', 'android.intent.action.DIAL'): sh(f'am start -a {a}', ok=False); time.sleep(1.2); sh('input keyevent HOME', ok=False); time.sleep(.8); n += 1
+        now = sh('pidof system_server', ok=False).strip()
+        if now != pid: raise Exception(f'Android crashed after {n} apps were left')
+    print(f'    left {n} times', flush=True)
+
+PARTS = [install, leave, alarms, zone, missed, file, palace, computer, large, watch, restart, crash, ring]
 # GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
-HALVES = {'first': [alarms, missed, watch, crash, ring], 'second': [zone, file, palace, computer, large, restart]}
+HALVES = {'first': [alarms, missed, watch, crash, ring, leave], 'second': [zone, file, palace, computer, large, restart]}
 assert sorted(f.__name__ for f in [install, *HALVES['first'], *HALVES['second']]) == sorted(f.__name__ for f in PARTS), 'each part has to be in one half'
 # What some of them use from an earlier one.
 NEEDS = {file: [zone], computer: [zone, file], restart: [zone]}
