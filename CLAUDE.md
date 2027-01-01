@@ -1,10 +1,10 @@
 # CLI Launcher
 
-A home screen for the owner's Galaxy Z Flip7 (Android 17, One UI 9), styled on a command line. `README.md` says what each file does. CLI Desktop (`plulse/cli-desktop`), CLI Keyboard (`plulse/cli-keyboard`) and CLI Dictionary (`plulse/cli-dictionary`) are its siblings, each worked on in its own threads of the same project.
+A home screen for the owner's Galaxy Z Flip7 (Android 17, One UI 9), styled on a command line. `README.md` says what each file does. CLI Desktop (`plulse/cli-desktop`), CLI Keyboard (`plulse/cli-keyboard`), CLI Dictionary (`plulse/cli-dictionary`) and CLI GIFs (`plulse/cli-gifs`) are its siblings, each worked on in its own threads of the same project.
 
-## The same in all four apps
+## The same in all five apps
 
-CLI Launcher, CLI Desktop, CLI Keyboard and CLI Dictionary carry this part word for word. Change it in `plulse/cli-launcher` first, then start a thread for each of the other three apps to copy it.
+CLI Launcher, CLI Desktop, CLI Keyboard, CLI Dictionary and CLI GIFs carry this part word for word. Change it in `plulse/cli-launcher` first, then start a thread for each of the other four apps to copy it.
 
 - **Pushing:** finished, tested commits go to `main` without asking. Push once per finished update, not after each step, and to one branch at a time, so that GitHub doesn't test the same code twice. Try things out on a separate branch. No pull requests unless asked, and never rewrite history or move a tag without asking.
 - **Versions:** up 0.1 for features, 0.0.1 for fixes. Nothing else.
@@ -18,7 +18,7 @@ CLI Launcher, CLI Desktop, CLI Keyboard and CLI Dictionary carry this part word 
 - **Public repository:** never commit signing keys, real names, email addresses or real notes. Test data is made up.
 - **Keys:** the signing key stays the same for good, or installed copies can't update.
 - **Threads:** work happens in threads of the **CLI apps** project. Start a new thread for each app and batch of work, named after it, such as "Launcher 1.16: checklists on PC".
-- **New app:** at the start, ask the owner for all of its setup in one list: the repository, the Claude app's access to it, the signing key as a secret, and any website the building needs. Build what doesn't need them meanwhile.
+- **New app:** at the start, ask the owner for all of its setup in one list: the repository, the Claude app's access to it as a step of its own, the signing key as a secret, and any website the building needs. As soon as the repository exists, check that it can be pushed to, and say so straight away if it can't. Build what doesn't need them meanwhile.
 - **Shared tables:** when numbers in `answers/` in `plulse/cli-launcher` are new or change, the owner checks them before the other apps start to copy them.
 - **Shared notes file:** its rules are in `notes-format/` in `plulse/cli-launcher`. Change them there first.
 
