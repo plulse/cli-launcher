@@ -2,9 +2,7 @@
 #include "text.h"
 
 // Bright greens and thick letters, because on the real screen dark or thin ones fade into its glowing black.
-#define FG GColorGreen
-#define NAME GColorMintGreen
-#define DARK GColorDarkGreen
+#define DARK GColorDarkGray  // What a meter still lacks
 #define WARN GColorYellow
 #define HIGH GColorChromeYellow
 #define ALARM GColorRed
@@ -14,7 +12,7 @@
 #define LINE 2
 #define OLD (3 * 3600)     // Seconds after which weather is no longer shown
 #define ASK_EACH 30        // Minutes
-enum { KEPT_CELLS = 2, KEPT_METERS, KEPT_WEATHER, KEPT_LIGHT };  // On the watch. 1 was an earlier face's
+enum { KEPT_CELLS = 2, KEPT_METERS, KEPT_WEATHER, KEPT_LIGHT, KEPT_COLOURS, KEPT_HOURS, KEPT_PICTURE, KEPT_HAVE, KEPT_PARTS = 100 };  // On the watch. 1 was an earlier face's
 
 // In the order of src/pkjs/weather.js. Rain is in tenths of a millimetre, and the sun in minutes since midnight.
 enum { TEMPERATURE, SKY, UV, AIR, RAIN, FEELS, HUMIDITY, WIND, CHANCE, HIGHEST, LOWEST, RISE, SET, WEATHERS };
@@ -26,20 +24,45 @@ static GFont s_big, s_font, s_small;
 static char s_cells[CELLS + 1] = "tqupsm";
 static bool s_meters;
 static Weather s_weather;
+// Each is red, green and blue in two bits each, as the watch has them. What needs a look keeps its own colour.
+enum { BORDERS, TITLES, WORDS, TIME };
+static int32_t s_colours = 12 | 12 << 6 | 63 << 12 | 12 << 18;
+static int32_t s_hours;          // 24, 12, or 0 for as the watch is set
 static int32_t s_light = WHITE;  // Red, green and blue, or less than 0 for the colour set on the watch itself
+
+// The picture behind it all, a byte for each dot. The phone makes it and sends it in parts, which the watch asks for one by one.
+#define HIGH_AND_WIDE (PBL_DISPLAY_WIDTH * PBL_DISPLAY_HEIGHT)
+#define PIECE PERSIST_DATA_MAX_LENGTH
+static GBitmap *s_picture;
+static int32_t s_picture_is;     // Its number, or 0 for a black background
+static int32_t s_have;           // How much of it is here
+
+static GColor colour(int which) { return (GColor) { .argb = 0xC0 | (s_colours >> which * 6 & 63) }; }
+static bool pictured(void) { return s_picture && s_have == HIGH_AND_WIDE; }
+static bool all_day(void) { return s_hours ? s_hours == 24 : clock_is_24h_style(); }
 
 static void fill(GContext *ctx, GColor colour, int x, int y, int wide, int high) {
   graphics_context_set_fill_color(ctx, colour);
   graphics_fill_rect(ctx, GRect(x, y, wide, high), 0, GCornerNone);
 }
 
-static void words(GContext *ctx, const char *text, GFont font, GColor colour, int x, int y, int wide, GTextAlignment side) {
+// In capitals. Over a picture, letters get a black edge so that they can be read on anything.
+static void words(GContext *ctx, const char *given, GFont font, GColor colour, int x, int y, int wide, GTextAlignment side) {
+  char text[24];
+  size_t n = 0;
+  for (; given[n] && n < sizeof text - 1; n++) text[n] = given[n] >= 'a' && given[n] <= 'z' ? given[n] - 32 : given[n];
+  text[n] = 0;
+  if (pictured() && !gcolor_equal(colour, GColorBlack)) {
+    graphics_context_set_text_color(ctx, GColorBlack);
+    const int edge = font == s_big ? 2 : 1;
+    for (int i = 0; i < 9; i++) if (i != 4) graphics_draw_text(ctx, text, font, GRect(x + (i % 3 - 1) * edge, y + (i / 3 - 1) * edge, wide, 80), GTextOverflowModeFill, side, NULL);
+  }
   graphics_context_set_text_color(ctx, colour);
   graphics_draw_text(ctx, text, font, GRect(x, y, wide, 80), GTextOverflowModeFill, side, NULL);
 }
 
 static void frame(GContext *ctx, int y, int high) {
-  graphics_context_set_stroke_color(ctx, FG);
+  graphics_context_set_stroke_color(ctx, colour(BORDERS));
   for (int i = 0; i < LINE; i++) graphics_draw_rect(ctx, GRect(i, y + i, PBL_DISPLAY_WIDTH - 2 * i, high - 2 * i));
 }
 
@@ -103,7 +126,7 @@ static int with_mark(Cell *c, int number, const char *mark) {
 // The letters are the same in src/pkjs/page.js, where they are chosen.
 static bool read_cell(char letter, int room, const struct tm *t, Cell *c) {
   int n = NONE;
-  *c = (Cell) { .colour = FG };
+  *c = (Cell) { .colour = colour(WORDS) };
   switch (letter) {
     case 't': c->name = room > 7 ? "weather" : "temp"; with_mark(c, weather(TEMPERATURE), "°"); break;
     case 'f': c->name = "feels"; with_mark(c, weather(FEELS), "°"); break;
@@ -114,7 +137,7 @@ static bool read_cell(char letter, int room, const struct tm *t, Cell *c) {
       else snprintf(c->text, sizeof c->text, "%d/%d", weather(HIGHEST) % 1000, weather(LOWEST) % 1000);
       break;
     case 'x': { const int is = t->tm_hour * 60 + t->tm_min; const bool up = is >= weather(RISE) && is < weather(SET);
-      c->name = up ? "set" : "rise"; text_sun(c->text, weather(up ? SET : RISE), clock_is_24h_style()); break;
+      c->name = up ? "set" : "rise"; text_sun(c->text, weather(up ? SET : RISE), all_day()); break;
     }
     case 'o': c->name = "moon"; text_moon(c->text, time(NULL)); break;
     case 'i': c->name = "low"; n = with_mark(c, lowest(), ""); c->whole = 200; break;
@@ -139,7 +162,7 @@ static bool read_cell(char letter, int room, const struct tm *t, Cell *c) {
     }
     case 'b': { const BatteryChargeState power = battery_state_service_peek();
       c->name = "batt"; n = power.charge_percent; snprintf(c->text, sizeof c->text, "%d%%", n); c->whole = 100;
-      c->filled = n <= 20 && !power.is_charging; c->colour = c->filled ? WARN : power.is_charging ? NAME : FG; break;
+      c->filled = n <= 20 && !power.is_charging; if (c->filled) c->colour = WARN; break;
     }
     case 'w': c->name = "week"; snprintf(c->text, sizeof c->text, "%d", text_week(t->tm_year + 1900, t->tm_yday, t->tm_wday)); break;
     case 'y': c->name = "day"; n = t->tm_yday + 1; c->whole = text_days(t->tm_year + 1900);
@@ -160,19 +183,19 @@ static void draw_cells(GContext *ctx, const char *letters, const int *lefts, int
   frame(ctx, y, high);
   for (int i = 0; i < 3; i++) {
     const int x = lefts[i], wide = lefts[i + 1] - x, room = (wide - 6) / 11, top = y + (s_meters ? 7 : 8);
-    if (i) fill(ctx, FG, x, y, LINE, high);
+    if (i) fill(ctx, colour(BORDERS), x, y, LINE, high);
     Cell c;
     if (!read_cell(letters[i], room, t, &c)) continue;
-    name(ctx, c.name, NAME, x + (i ? 1 : 0), y, wide);
+    name(ctx, c.name, colour(TITLES), x + (i ? 1 : 0), y, wide);
     if (c.filled) fill(ctx, c.colour, x + 7, top + 2, wide - 12, 20);
-    const GColor colour = c.filled ? GColorBlack : c.colour;
+    const GColor ink = c.filled ? GColorBlack : c.colour;
     const char *sky = letters[i] == 't' && room > 7 && weather(SKY) != NONE ? text_sky(weather(SKY)) : "";
     if (*sky) {
-      words(ctx, sky, s_small, NAME, x + 7, top + 3, wide, GTextAlignmentLeft);
-      words(ctx, c.text, s_font, colour, x, top, wide - 4, GTextAlignmentRight);
+      words(ctx, sky, s_small, colour(WORDS), x + 7, top + 3, wide, GTextAlignmentLeft);
+      words(ctx, c.text, s_font, ink, x, top, wide - 4, GTextAlignmentRight);
     } else {
       const bool long_one = (int)strlen(c.text) - (strstr(c.text, "°") ? 1 : 0) > room;  // That letter is two bytes
-      words(ctx, c.text, long_one ? s_small : s_font, colour, x - 3, top + (long_one ? 3 : 0), wide + 8, GTextAlignmentCenter);
+      words(ctx, c.text, long_one ? s_small : s_font, ink, x - 3, top + (long_one ? 3 : 0), wide + 8, GTextAlignmentCenter);
     }
     if (s_meters && c.whole) meter(ctx, &c, x + 1, y + high - 11, wide);
   }
@@ -181,13 +204,14 @@ static void draw_cells(GContext *ctx, const char *letters, const int *lefts, int
 static void draw(Layer *layer, GContext *ctx) {
   const time_t now = time(NULL);
   const struct tm at = *localtime(&now), *t = &at;
-  const bool day = clock_is_24h_style(), all = layer_get_unobstructed_bounds(layer).size.h >= PBL_DISPLAY_HEIGHT;
+  const bool day = all_day(), all = layer_get_unobstructed_bounds(layer).size.h >= PBL_DISPLAY_HEIGHT;
   static const int TOP[] = { 0, 94, 146, 199 }, BOTTOM[] = { 0, 66, 132, 199 };
   // Four boxes. With meters, the cells are higher and the time and date give way.
   const int cells = s_meters ? 44 : 37, clock = 18 + cells, date = s_meters ? 142 : 146, last = 227 - cells;
   char letters[4] = "";
   Text text;
 
+  if (pictured()) graphics_draw_bitmap_in_rect(ctx, s_picture, GRect(0, 0, PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT));
   strncpy(letters, s_cells, 3);
   draw_cells(ctx, letters, TOP, 8, cells, t);
 
@@ -197,16 +221,16 @@ static void draw(Layer *layer, GContext *ctx) {
   text_date(text, t->tm_wday, t->tm_mday, t->tm_mon);
   const bool phone = connection_service_peek_pebble_app_connection();
   if (!phone) name(ctx, "no phone", WARN, 2, clock, 78);
-  name(ctx, all ? "time" : text, NAME, !phone && !all ? 60 : 0, clock, 200);
-  if (!day) name(ctx, t->tm_hour < 12 ? "am" : "pm", NAME, 166, clock, 28);
+  name(ctx, all ? "time" : text, colour(TITLES), !phone && !all ? 60 : 0, clock, 200);
+  if (!day) name(ctx, t->tm_hour < 12 ? "am" : "pm", colour(TITLES), 166, clock, 28);
   snprintf(text, sizeof text, day ? "%02d:%02d" : "%d:%02d", text_hour(t->tm_hour, day), t->tm_min);
-  words(ctx, text, s_big, FG, -4, clock + high / 2 - 39, 208, GTextAlignmentCenter);
+  words(ctx, text, s_big, colour(TIME), -4, clock + high / 2 - 39, 208, GTextAlignmentCenter);
   if (!all) return;
 
   frame(ctx, date, last - 10 - date);
-  name(ctx, "date", NAME, 0, date, 200);
+  name(ctx, "date", colour(TITLES), 0, date, 200);
   text_long_date(text, t->tm_wday, t->tm_mday, t->tm_mon, t->tm_year + 1900);
-  words(ctx, text, s_font, FG, 0, date + (last - 10 - date) / 2 - 10, 200, GTextAlignmentCenter);
+  words(ctx, text, s_font, colour(WORDS), 0, date + (last - 10 - date) / 2 - 10, 200, GTextAlignmentCenter);
 
   strncpy(letters, s_cells + 3, 3);
   draw_cells(ctx, letters, BOTTOM, last, cells, t);
@@ -224,8 +248,68 @@ static void ask(void) {
   app_message_outbox_send();
 }
 
+// Asks for the next part of the picture. If nothing came for a minute, it is asked again.
+static void want(void *context) {
+  DictionaryIterator *out;
+  if (!s_picture || s_have >= HIGH_AND_WIDE || !connection_service_peek_pebble_app_connection()) return;
+  if (app_message_outbox_begin(&out) != APP_MSG_OK) { app_timer_register(1000, want, NULL); return; }
+  dict_write_int32(out, MESSAGE_KEY_WANT, s_have);
+  app_message_outbox_send();
+}
+
+static void no_picture(void) {
+  if (s_picture) gbitmap_destroy(s_picture);
+  s_picture = NULL;
+}
+
+// Room for the picture, with what was kept of it. Without enough memory the background stays black.
+static void open_picture(void) {
+  no_picture();
+  if (!s_picture_is) return;
+  s_picture = gbitmap_create_blank(GSize(PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT), GBitmapFormat8Bit);
+  if (!s_picture) return;
+  if (gbitmap_get_bytes_per_row(s_picture) != PBL_DISPLAY_WIDTH) { no_picture(); return; }
+  uint8_t *dots = gbitmap_get_data(s_picture);
+  for (int at = 0; at < s_have; at += PIECE) {
+    const int size = s_have - at < PIECE ? s_have - at : PIECE;
+    if (persist_read_data(KEPT_PARTS + at / PIECE, dots + at, size) != size) { s_have = at; break; }
+  }
+}
+
+// Which picture there should be, or a part of it.
+// A part that isn't the next one is left alone, because the next one was asked for already.
+static void picture_received(int32_t is, const Tuple *at, const Tuple *part) {
+  if (is != s_picture_is && !part) {
+    s_picture_is = is; s_have = 0;
+    persist_write_int(KEPT_HAVE, 0); persist_write_int(KEPT_PICTURE, is);
+    open_picture();
+  } else if (is == s_picture_is && s_picture && part && part->type == TUPLE_BYTE_ARRAY && at && at->value->int32 == s_have && s_have + part->length <= HIGH_AND_WIDE
+      && (part->length % PIECE == 0 || s_have + part->length == HIGH_AND_WIDE)) {
+    memcpy(gbitmap_get_data(s_picture) + s_have, part->value->data, part->length);
+    for (int i = 0; i < part->length; i += PIECE) {
+      const int size = part->length - i < PIECE ? part->length - i : PIECE;
+      // What can't be kept is still shown, and asked for again the next time.
+      if (persist_write_data(KEPT_PARTS + (s_have + i) / PIECE, part->value->data + i, size) != size) break;
+    }
+    s_have += part->length;
+    persist_write_int(KEPT_HAVE, s_have);
+  } else if (part) return;
+  want(NULL);
+}
+
+// A number that is new is kept too, because writing each time wears the memory.
+static bool number_received(const Tuple *t, int32_t *now, uint32_t key) {
+  if (!t || (t->type != TUPLE_INT && t->type != TUPLE_UINT) || t->length != 4 || t->value->int32 == *now) return false;
+  *now = t->value->int32;
+  persist_write_int(key, *now);
+  return true;
+}
+
 static void each_minute(struct tm *now, TimeUnits units) {
   if (now->tm_min % ASK_EACH == 0) ask();
+  static int32_t before = -1;
+  if (before == s_have) want(NULL);
+  before = s_have;
   again();
 }
 
@@ -236,14 +320,17 @@ static void uncovered(void *context) { again(); }
 
 // What to show, after a change on the settings page and whenever the face opens, or new weather.
 static void received(DictionaryIterator *it, void *context) {
-  const Tuple *cells = dict_find(it, MESSAGE_KEY_CELLS), *meter = dict_find(it, MESSAGE_KEY_METERS), *sky = dict_find(it, MESSAGE_KEY_WEATHER), *light = dict_find(it, MESSAGE_KEY_LIGHT);
+  const Tuple *cells = dict_find(it, MESSAGE_KEY_CELLS), *meter = dict_find(it, MESSAGE_KEY_METERS), *sky = dict_find(it, MESSAGE_KEY_WEATHER), *picture = dict_find(it, MESSAGE_KEY_PICTURE);
   if (cells && cells->type == TUPLE_CSTRING && strlen(cells->value->cstring) == CELLS) {
     const bool meters = meter && meter->value->uint8 == 1;
     // Only what is new is written, because writing wears the memory.
     if (strcmp(s_cells, cells->value->cstring)) { strcpy(s_cells, cells->value->cstring); persist_write_string(KEPT_CELLS, s_cells); }
     if (s_meters != meters) { s_meters = meters; persist_write_bool(KEPT_METERS, meters); }
   }
-  if (light && (light->type == TUPLE_INT || light->type == TUPLE_UINT) && light->length == 4 && light->value->int32 != s_light) { s_light = light->value->int32; persist_write_int(KEPT_LIGHT, s_light); shine(); }
+  if (number_received(dict_find(it, MESSAGE_KEY_LIGHT), &s_light, KEPT_LIGHT)) shine();
+  number_received(dict_find(it, MESSAGE_KEY_COLOURS), &s_colours, KEPT_COLOURS);
+  number_received(dict_find(it, MESSAGE_KEY_HOURS), &s_hours, KEPT_HOURS);
+  if (picture && picture->length == 4) picture_received(picture->value->int32, dict_find(it, MESSAGE_KEY_AT), dict_find(it, MESSAGE_KEY_PART));
   if (sky && sky->type == TUPLE_CSTRING) {
     text_list(sky->value->cstring, s_weather.is, WEATHERS);
     // Nothing at all means that there is no weather any more, such as when the town was taken away.
@@ -275,6 +362,7 @@ static void unload(Window *window) {
   battery_state_service_unsubscribe();
   tick_timer_service_unsubscribe();
   layer_destroy(s_face);
+  no_picture();
   fonts_unload_custom_font(s_big);
   fonts_unload_custom_font(s_font);
   fonts_unload_custom_font(s_small);
@@ -286,12 +374,17 @@ int main(void) {
   s_meters = persist_read_bool(KEPT_METERS);
   if (persist_exists(KEPT_LIGHT)) s_light = persist_read_int(KEPT_LIGHT);
   if (persist_get_size(KEPT_WEATHER) == sizeof s_weather) persist_read_data(KEPT_WEATHER, &s_weather, sizeof s_weather);
+  if (persist_exists(KEPT_COLOURS)) s_colours = persist_read_int(KEPT_COLOURS);
+  s_hours = persist_read_int(KEPT_HOURS);
+  s_picture_is = persist_read_int(KEPT_PICTURE);
+  s_have = persist_read_int(KEPT_HAVE);
+  open_picture();
   s_window = window_create();
   window_set_background_color(s_window, GColorBlack);
   window_set_window_handlers(s_window, (WindowHandlers) { .load = load, .unload = unload });
   window_stack_push(s_window, false);
   app_message_register_inbox_received(received);
-  app_message_open(256, 32);
+  app_message_open(2200, 32);
   app_event_loop();
   window_destroy(s_window);
 }

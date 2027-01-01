@@ -26,7 +26,13 @@
       "METERS": 2,
       "WEATHER": 3,
       "ASK": 4,
-      "LIGHT": 5
+      "LIGHT": 5,
+      "COLOURS": 6,
+      "HOURS": 7,
+      "PICTURE": 8,
+      "AT": 9,
+      "PART": 10,
+      "WANT": 11
     },
     "resources": {
       "media": [
