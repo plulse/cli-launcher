@@ -47,7 +47,7 @@ The weather is what is expected in the coming hour, for a town typed in on that 
 
 - `src/c/main.c` there draws it, and `text.c` makes the words.
 - `src/pkjs/` is the phone's side: `page.js` is the settings page, `weather.js` gets the weather, and `index.js` tells the watch. Each panel has a letter, which `main.c` and `page.js` share.
-- `watch/face/test/run.sh` builds and tests it with made-up weather (just over a minute). `WEATHER=real node watch/face/test/settings.js` asks the real service. The face isn't part of a launcher release.
+- `watch/face/test/run.sh` builds and tests it with made-up weather (just over a minute). `WEATHER=real node watch/face/test/settings.js` asks the real service. Each release of the launcher has the face as a third file, `cli-face-0.1.0.pbw`, which opens with the Pebble app too.
 
 ## Licence
 

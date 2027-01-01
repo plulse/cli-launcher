@@ -1,5 +1,5 @@
 # Builds CLI Watch and CLI Face, its watch face, and uses each on Pebble's emulator, side by side.
-# A release runs it too, and publishes the CLI Watch it made, but not CLI Face.
+# A release runs it too, and publishes both as they were made here.
 name: Watch
 on:
   push:
