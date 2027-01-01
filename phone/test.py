@@ -84,7 +84,7 @@ def install(apk, pebble):
     """install it and make it the home screen"""
     adb('install', '-r', '-g', apk); adb('install', '-r', pebble)
     # Android saves a picture of an app that is left, and that can crash emulator 37.3. The owner of a phone can forbid it.
-    sh('dpm set-device-owner local.pretendpebble/.Owner'); told('owner', lambda d: d['pictures'] is False)
+    # no owner, to compare
     sh(f'cmd role add-role-holder android.app.role.HOME {APP}')
     sh('settings put global auto_time_zone 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed; settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
     home(); see('app or command'); assert APP in sh('dumpsys activity activities | grep -m1 -i resumedactivity'); shot('home')
