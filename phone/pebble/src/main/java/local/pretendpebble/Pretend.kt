@@ -1,5 +1,6 @@
 package local.pretendpebble
 
+import android.app.admin.DeviceAdminReceiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -52,4 +53,9 @@ class Hand : BroadcastReceiver() {
         }
     }
     private companion object { val APP: UUID = UUID.fromString("ef524b80-8723-4fef-86e3-692678ab2369"); var link: DefaultPebbleListenerConnector? = null }
+}
+
+/** Made the owner of the virtual phone, it forbids pictures of the screen. Android saves one of any app that is left, which can crash emulator 37.3. */
+class Owner : DeviceAdminReceiver() {
+    override fun onEnabled(c: Context, i: Intent) { val m = getManager(c); m.setScreenCaptureDisabled(getWho(c), true); say("owner", "pictures" to !m.getScreenCaptureDisabled(getWho(c))) }
 }

@@ -4,5 +4,9 @@
             <intent-filter><action android:name="io.rebble.pebblekit2.SEND_DATA_TO_WATCH" /></intent-filter>
         </service>
         <receiver android:name=".Hand" android:exported="true" />
+        <receiver android:name=".Owner" android:exported="true" android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data android:name="android.app.device_admin" android:resource="@xml/owner" />
+            <intent-filter><action android:name="android.app.action.DEVICE_ADMIN_ENABLED" /></intent-filter>
+        </receiver>
     </application>
 </manifest>

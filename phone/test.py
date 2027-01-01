@@ -80,9 +80,12 @@ def dues():
     """When the launcher's next alarm for a task is set, in milliseconds."""
     d = sh('dumpsys alarm'); return sorted({int(m) for m in re.findall(r'\bAlarm\{\S+ type 0 origWhen (\d+) [^}]*local\.clilauncher\}\s+tag=\S*DueReceiver', d)})
 
-def install(apk):
+def install(apk, pebble):
     """install it and make it the home screen"""
-    adb('install', '-r', '-g', apk); sh(f'cmd role add-role-holder android.app.role.HOME {APP}')
+    adb('install', '-r', '-g', apk); adb('install', '-r', pebble)
+    # Android saves a picture of an app that is left, and that can crash emulator 37.3. The owner of a phone can forbid it.
+    sh('dpm set-device-owner local.pretendpebble/.Owner'); told('owner', lambda d: d['pictures'] is False)
+    sh(f'cmd role add-role-holder android.app.role.HOME {APP}')
     sh('settings put global auto_time_zone 0; settings put system screen_off_timeout 600000; settings put secure immersive_mode_confirmations confirmed; settings put global window_animation_scale 0; settings put global transition_animation_scale 0')
     home(); see('app or command'); assert APP in sh('dumpsys activity activities | grep -m1 -i resumedactivity'); shot('home')
     global started; started = int(sh('date +%s'))
@@ -179,9 +182,9 @@ def told(what, f=lambda d: True, seconds=20):
     try: return wait(f'the pretend Pebble app has no {what} like that', look, seconds)
     except AssertionError as e: raise AssertionError(f'{e} Its log: ' + sh('logcat -d -s PretendPebble:I | tail -5', ok=False))
 def press(what, extras=''): sh('logcat -c'); sh(f'am broadcast -n local.pretendpebble/.Hand -a {what} {extras}')
-def watch(pebble):
+def watch():
     """CLI Watch gets tasks and ticks them through another app"""
-    adb('install', '-r', pebble); ask('task weld gate today', 'task added: weld gate'); ask('task plan job tomorrow 9am', 'task added: plan job')
+    ask('task weld gate today', 'task added: weld gate'); ask('task plan job tomorrow 9am', 'task added: plan job')
     sh('logcat -c'); run('options watch'); tap('turn on'); see('on, with'); shot('watch'); told('pin', lambda d: d['title'] == 'plan job')
     press('open'); told('answer', lambda d: d['is'] == 'true'); lines = told('message', lambda d: 'weld gate' in d['data'].get('8', ''))['data']['8'].split('\n')
     task = next(l.split('\t') for l in lines if 'weld gate' in l); assert task[0] == 'T' and task[2] == '', lines
@@ -224,15 +227,15 @@ def large():
         tap('licences'); shot('large'); tap('kermit'); see('Touchlab')
     finally: sh('settings put system font_scale 1.0'); time.sleep(3)
 
-def ring(pebble):
+def ring():
     """a call spoken to CLI Watch while the screen is off"""
-    # Last of all, because the call leaves the launcher, and that can crash this Android.
-    adb('install', '-r', pebble); run('options watch'); tap('turn on'); see('on, with')
+    run('options watch'); tap('turn on'); see('on, with')
     for p in ('READ_CONTACTS', 'CALL_PHONE', 'SEND_SMS'): sh(f'pm grant {APP} android.permission.{p}')
     press('open'); told('message'); off()
     press('send', "--ei 1 5 --es 3 r1 --es 10 'Call 0491 570 006'"); offers = told('message', lambda d: d['data'].get('10') == 'Call?')['data']['8']; assert offers.startswith('O\tr1.0\t0491570006\n'), offers
     calls = lambda: re.findall(r'mCallState=([12])', sh('dumpsys telephony.registry')); assert not calls(), 'called before anyone was picked'
     press('send', '--ei 1 6 --es 3 r1.0'); told('message', lambda d: d['data'].get('10') == 'calling 0491570006'); wait('there is no call', calls); time.sleep(3); shot('watch-call')
+    sh('input keyevent ENDCALL'); wait('the call goes on', lambda: not calls()); on(); home(); see('app or command')
 
 PARTS = [install, alarms, zone, missed, file, palace, computer, large, watch, restart, crash, ring]
 # GitHub runs each half on its own virtual phone at the same time. Both need install, and they should take about as long.
@@ -252,7 +255,7 @@ def main(apk, pebble, *names):
     failed = []
     if names: choose(names)
     for f in PARTS:
-        a = {install: [apk], watch: [pebble], ring: [pebble]}.get(f, []); name = f.__doc__; start = time.time()
+        a = [apk, pebble] if f is install else []; name = f.__doc__; start = time.time()
         try: f(*a); print(f'[x] {name}, {time.time() - start:.0f} s', flush=True)
         # Each part starts from the home screen, so the rest can still be tried.
         except Exception as e: failed.append(name); shot(f'failed-{len(failed)}'); print(f'[ ] {name}\n    {str(e)[:6000]}', flush=True); sh('input keyevent WAKEUP; wm dismiss-keyguard; cmd statusbar collapse', ok=False)
