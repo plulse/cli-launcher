@@ -61,9 +61,13 @@ static void words(GContext *ctx, const char *given, GFont font, GColor colour, i
   graphics_draw_text(ctx, text, font, GRect(x, y, wide, 80), GTextOverflowModeFill, side, NULL);
 }
 
-static void frame(GContext *ctx, int y, int high) {
-  graphics_context_set_stroke_color(ctx, colour(BORDERS));
-  for (int i = 0; i < LINE; i++) graphics_draw_rect(ctx, GRect(i, y + i, PBL_DISPLAY_WIDTH - 2 * i, high - 2 * i));
+// The lines of a box, or of one panel's share of it, from x to right.
+static void lines(GContext *ctx, int x, int y, int right, int high) {
+  const GColor is = colour(BORDERS);
+  fill(ctx, is, x, y, right - x, LINE);
+  fill(ctx, is, x, y + high - LINE, right - x, LINE);
+  fill(ctx, is, x, y, LINE, high);
+  if (right == PBL_DISPLAY_WIDTH) fill(ctx, is, right - LINE, y, LINE, high);
 }
 
 // A name in the middle of a piece of a box's top line.
@@ -178,62 +182,159 @@ static void meter(GContext *ctx, const Cell *c, int x, int y, int wide) {
   for (int i = 0; i < ticks; i++) fill(ctx, c->part * ticks > i * c->whole ? c->colour : DARK, left + i * 6, y, 4, 5);
 }
 
-static void draw_cells(GContext *ctx, const char *letters, const int *lefts, int y, int high, const struct tm *t) {
-  if (!strcmp(letters, "---")) return;
-  frame(ctx, y, high);
-  for (int i = 0; i < 3; i++) {
-    const int x = lefts[i], wide = lefts[i + 1] - x, room = (wide - 6) / 11, top = y + (s_meters ? 7 : 8);
-    if (i) fill(ctx, colour(BORDERS), x, y, LINE, high);
-    Cell c;
-    if (!read_cell(letters[i], room, t, &c)) continue;
-    name(ctx, c.name, colour(TITLES), x + (i ? 1 : 0), y, wide);
-    if (c.filled) fill(ctx, c.colour, x + 7, top + 2, wide - 12, 20);
-    const GColor ink = c.filled ? GColorBlack : c.colour;
-    const char *sky = letters[i] == 't' && room > 7 && weather(SKY) != NONE ? text_sky(weather(SKY)) : "";
-    if (*sky) {
-      words(ctx, sky, s_small, colour(WORDS), x + 7, top + 3, wide, GTextAlignmentLeft);
-      words(ctx, c.text, s_font, ink, x, top, wide - 4, GTextAlignmentRight);
-    } else {
-      const bool long_one = (int)strlen(c.text) - (strstr(c.text, "°") ? 1 : 0) > room;  // That letter is two bytes
-      words(ctx, c.text, long_one ? s_small : s_font, ink, x - 3, top + (long_one ? 3 : 0), wide + 8, GTextAlignmentCenter);
-    }
-    if (s_meters && c.whole) meter(ctx, &c, x + 1, y + high - 11, wide);
+// The face is drawn in parts: six panels, the clock's names, its five letters and the date. The finished face is kept, and a part is only
+// drawn again when something in it is different, as letters over a picture are slow to draw and that uses power.
+enum { NAMES = CELLS, DATE, LETTERS, PARTS = LETTERS + 5 };
+static GBitmap *s_finished;      // Nothing when there isn't enough memory. Then all of it is drawn each time
+static uint32_t s_style;         // What changes all of them
+static int s_wide;               // Of a letter of the clock
+
+static uint32_t mix(uint32_t sum, const void *what, size_t size) {
+  for (size_t i = 0; i < size; i++) sum = (sum ^ ((const uint8_t *)what)[i]) * 16777619u;
+  return sum;
+}
+static uint32_t mix_text(uint32_t sum, const char *text) { return mix(sum, text, strlen(text) + 1); }
+
+// Where everything is. With meters, the panels are higher and the time and date give way.
+typedef struct { int cells, clock, date, last, high; } Places;
+static Places places(void) {
+  const int cells = s_meters ? 44 : 37, clock = 18 + cells, date = s_meters ? 142 : 146;
+  return (Places) { cells, clock, date, 227 - cells, date - 10 - clock };
+}
+
+typedef struct {
+  GRect where;
+  uint32_t shows;
+  Cell cell;
+  char letter;
+  const char *sky;
+  Text text;
+} Part;
+static Part s_parts[PARTS];
+static uint32_t s_drawn[PARTS];  // What each part showed when it was drawn
+
+static void read_part(Part *p, int which, const Places *at, const struct tm *t, bool all) {
+  static const int LEFT[] = { 0, 94, 146, PBL_DISPLAY_WIDTH, 0, 66, 132, PBL_DISPLAY_WIDTH };
+  const bool day = all_day();
+  *p = (Part) { .shows = 1, .sky = "" };
+  if (which < CELLS) {
+    const int *left = LEFT + which + which / 3, y = which < 3 ? 8 : at->last, wide = left[1] - left[0], room = (wide - (which % 3 == 2 ? 7 : 6)) / 11;
+    // The panel reaches from half a name above its line to its lower line.
+    p->where = GRect(left[0], y < 9 ? 0 : y - 9, wide, at->cells + (y < 9 ? y : 9));
+    p->letter = s_cells[which];
+    if (!strncmp(s_cells + which / 3 * 3, "---", 3)) { p->shows = 0; return; }
+    if (read_cell(p->letter, room, t, &p->cell)) {
+      const Cell *c = &p->cell;
+      if (p->letter == 't' && room > 7 && weather(SKY) != NONE) p->sky = text_sky(weather(SKY));
+      p->shows = mix_text(mix_text(mix_text(p->shows, c->name), c->text), p->sky);
+      p->shows = mix(mix(mix(mix(p->shows, &c->colour, sizeof c->colour), &c->filled, sizeof c->filled), &c->whole, sizeof c->whole), &c->part, s_meters ? sizeof c->part : 0);
+    } else p->letter = '-';
+  } else if (which == NAMES) {
+    p->where = GRect(0, at->clock - 9, PBL_DISPLAY_WIDTH, 18);
+    // Something coming up on the timeline covers the date, so then it takes the place of the clock's name.
+    if (all) strcpy(p->text, "time"); else text_date(p->text, t->tm_wday, t->tm_mday, t->tm_mon);
+    const char more[] = { connection_service_peek_pebble_app_connection() ? 'p' : '-', day ? '-' : t->tm_hour < 12 ? 'a' : 'p', 0 };
+    p->shows = mix_text(mix_text(p->shows, p->text), more);
+  } else if (which == DATE) {
+    p->where = GRect(0, at->date - 9, PBL_DISPLAY_WIDTH, at->last - 10 - at->date + 9);
+    text_long_date(p->text, t->tm_wday, t->tm_mday, t->tm_mon, t->tm_year + 1900);
+    p->shows = mix_text(p->shows, p->text);
+  } else {
+    Text clock;
+    snprintf(clock, sizeof clock, day ? "%02d:%02d" : "%d:%02d", text_hour(t->tm_hour, day), t->tm_min);
+    const int many = strlen(clock), i = which - LETTERS;
+    p->where = GRect((PBL_DISPLAY_WIDTH - many * s_wide) / 2 + i * s_wide, at->clock + 9, s_wide, at->high - 9 - LINE);
+    if (i < many) { p->text[0] = clock[i]; p->shows = mix_text(p->shows, p->text); }
+    else p->where.size.w = 0;
+  }
+}
+
+static void draw_cell(GContext *ctx, const Part *p, int which, const Places *at) {
+  const Cell *c = &p->cell;
+  const int x = p->where.origin.x, y = which < 3 ? 8 : at->last, right = x + p->where.size.w, last = which % 3 == 2;
+  const int wide = p->where.size.w - last, room = (wide - 6) / 11, top = y + (s_meters ? 7 : 8);
+  if (!p->shows) return;
+  lines(ctx, x, y, right, at->cells);
+  if (p->letter == '-') return;
+  name(ctx, c->name, colour(TITLES), x + (which % 3 ? 1 : 0), y, wide);
+  if (c->filled) fill(ctx, c->colour, x + 7, top + 2, wide - 12, 20);
+  const GColor ink = c->filled ? GColorBlack : c->colour;
+  if (*p->sky) {
+    words(ctx, p->sky, s_small, colour(WORDS), x + 7, top + 3, wide, GTextAlignmentLeft);
+    words(ctx, c->text, s_font, ink, x, top, wide - 4, GTextAlignmentRight);
+  } else {
+    const bool long_one = (int)strlen(c->text) - (strstr(c->text, "°") ? 1 : 0) > room;  // That letter is two bytes
+    words(ctx, c->text, long_one ? s_small : s_font, ink, x - 3, top + (long_one ? 3 : 0), wide + 8, GTextAlignmentCenter);
+  }
+  if (s_meters && c->whole) meter(ctx, c, x + 1, y + at->cells - 11, wide);
+}
+
+static void draw_part(GContext *ctx, const Part *p, int which, const Places *at, const struct tm *t, bool all) {
+  if (which < CELLS) draw_cell(ctx, p, which, at);
+  else if (which == NAMES) {
+    const bool phone = connection_service_peek_pebble_app_connection();
+    fill(ctx, colour(BORDERS), 0, at->clock, PBL_DISPLAY_WIDTH, LINE);
+    fill(ctx, colour(BORDERS), 0, at->clock, LINE, 9);
+    fill(ctx, colour(BORDERS), PBL_DISPLAY_WIDTH - LINE, at->clock, LINE, 9);
+    if (!phone) name(ctx, "no phone", WARN, 2, at->clock, 78);
+    name(ctx, p->text, colour(TITLES), !phone && !all ? 60 : 0, at->clock, 200);
+    if (!all_day()) name(ctx, t->tm_hour < 12 ? "am" : "pm", colour(TITLES), 166, at->clock, 28);
+  } else if (which == DATE) {
+    const int high = at->last - 10 - at->date;
+    lines(ctx, 0, at->date, PBL_DISPLAY_WIDTH, high);
+    name(ctx, "date", colour(TITLES), 0, at->date, 200);
+    words(ctx, p->text, s_font, colour(WORDS), 0, at->date + high / 2 - 10, 200, GTextAlignmentCenter);
+  } else if (p->where.size.w) words(ctx, p->text, s_big, colour(TIME), p->where.origin.x, at->clock + at->high / 2 - 39, s_wide + 8, GTextAlignmentLeft);
+}
+
+// Copies a part of one picture of the whole screen to another, or makes it black.
+static void copy(GBitmap *to, GBitmap *from, GRect where) {
+  for (int y = where.origin.y; y < where.origin.y + where.size.h; y++) {
+    uint8_t *line = gbitmap_get_data(to) + y * gbitmap_get_bytes_per_row(to) + where.origin.x;
+    if (from) memcpy(line, gbitmap_get_data(from) + y * gbitmap_get_bytes_per_row(from) + where.origin.x, where.size.w);
+    else memset(line, GColorBlackARGB8, where.size.w);
   }
 }
 
 static void draw(Layer *layer, GContext *ctx) {
   const time_t now = time(NULL);
-  const struct tm at = *localtime(&now), *t = &at;
-  const bool day = all_day(), all = layer_get_unobstructed_bounds(layer).size.h >= PBL_DISPLAY_HEIGHT;
-  static const int TOP[] = { 0, 94, 146, 199 }, BOTTOM[] = { 0, 66, 132, 199 };
-  // Four boxes. With meters, the cells are higher and the time and date give way.
-  const int cells = s_meters ? 44 : 37, clock = 18 + cells, date = s_meters ? 142 : 146, last = 227 - cells;
-  char letters[4] = "";
-  Text text;
+  const struct tm is = *localtime(&now), *t = &is;
+  const GRect screen = GRect(0, 0, PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT);
+  const bool all = layer_get_unobstructed_bounds(layer).size.h >= PBL_DISPLAY_HEIGHT;
+  const Places at = places();
+  // The letters of the clock move when there is one more or less of them.
+  const int32_t style[] = { s_colours, s_meters, pictured() ? s_picture_is : 0, !all_day() && text_hour(t->tm_hour, false) < 10 };
+  const uint32_t looks = mix(1, style, sizeof style);
+  GBitmap *behind = pictured() ? s_picture : NULL;
+  // Under the timeline it is drawn whole, and what was kept waits until the timeline is gone.
+  const bool keeping = all && s_finished;
+  const bool whole = !keeping || s_style != looks;
+  bool fresh[PARTS];
 
-  if (pictured()) graphics_draw_bitmap_in_rect(ctx, s_picture, GRect(0, 0, PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT));
-  strncpy(letters, s_cells, 3);
-  draw_cells(ctx, letters, TOP, 8, cells, t);
+  for (int i = 0; i < PARTS; i++) {
+    read_part(&s_parts[i], i, &at, t, all);
+    fresh[i] = whole || s_drawn[i] != s_parts[i].shows;
+    if (fresh[i] && !whole) copy(s_finished, behind, s_parts[i].where);
+  }
+  if (!whole) graphics_draw_bitmap_in_rect(ctx, s_finished, screen);
+  else {
+    if (behind) graphics_draw_bitmap_in_rect(ctx, behind, screen);
+    lines(ctx, 0, at.clock, PBL_DISPLAY_WIDTH, at.high);
+  }
+  for (int i = 0; i < PARTS; i++) {
+    const bool covered = !all && i >= CELLS / 2 && i <= DATE && i != NAMES;
+    if (fresh[i] && !covered) draw_part(ctx, &s_parts[i], i, &at, t, all);
+  }
+  if (!keeping) return;
 
-  const int high = date - 10 - clock;
-  frame(ctx, clock, high);
-  // Something coming up on the timeline covers the date, so then it takes the place of the clock's name.
-  text_date(text, t->tm_wday, t->tm_mday, t->tm_mon);
-  const bool phone = connection_service_peek_pebble_app_connection();
-  if (!phone) name(ctx, "no phone", WARN, 2, clock, 78);
-  name(ctx, all ? "time" : text, colour(TITLES), !phone && !all ? 60 : 0, clock, 200);
-  if (!day) name(ctx, t->tm_hour < 12 ? "am" : "pm", colour(TITLES), 166, clock, 28);
-  snprintf(text, sizeof text, day ? "%02d:%02d" : "%d:%02d", text_hour(t->tm_hour, day), t->tm_min);
-  words(ctx, text, s_big, colour(TIME), -4, clock + high / 2 - 39, 208, GTextAlignmentCenter);
-  if (!all) return;
-
-  frame(ctx, date, last - 10 - date);
-  name(ctx, "date", colour(TITLES), 0, date, 200);
-  text_long_date(text, t->tm_wday, t->tm_mday, t->tm_mon, t->tm_year + 1900);
-  words(ctx, text, s_font, colour(WORDS), 0, date + (last - 10 - date) / 2 - 10, 200, GTextAlignmentCenter);
-
-  strncpy(letters, s_cells + 3, 3);
-  draw_cells(ctx, letters, BOTTOM, last, cells, t);
+  GBitmap *shown = graphics_capture_frame_buffer(ctx);
+  s_style = shown ? looks : 0;
+  for (int i = 0; i < PARTS && shown; i++) {
+    if (fresh[i] && !whole) copy(s_finished, shown, s_parts[i].where);
+    s_drawn[i] = s_parts[i].shows;
+  }
+  if (shown && whole) copy(s_finished, shown, screen);
+  if (shown) graphics_release_frame_buffer(ctx, shown);
 }
 
 static void shine(void) { if (s_light < 0) light_set_system_color(); else light_set_color_rgb888(s_light); }
@@ -257,6 +358,12 @@ static void want(void *context) {
   app_message_outbox_send();
 }
 
+static GBitmap *screenful(void) {
+  GBitmap *b = gbitmap_create_blank(GSize(PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT), GBitmapFormat8Bit);
+  if (b && gbitmap_get_bytes_per_row(b) != PBL_DISPLAY_WIDTH) { gbitmap_destroy(b); b = NULL; }
+  return b;
+}
+
 static void no_picture(void) {
   if (s_picture) gbitmap_destroy(s_picture);
   s_picture = NULL;
@@ -266,9 +373,8 @@ static void no_picture(void) {
 static void open_picture(void) {
   no_picture();
   if (!s_picture_is) return;
-  s_picture = gbitmap_create_blank(GSize(PBL_DISPLAY_WIDTH, PBL_DISPLAY_HEIGHT), GBitmapFormat8Bit);
+  s_picture = screenful();
   if (!s_picture) return;
-  if (gbitmap_get_bytes_per_row(s_picture) != PBL_DISPLAY_WIDTH) { no_picture(); return; }
   uint8_t *dots = gbitmap_get_data(s_picture);
   for (int at = 0; at < s_have; at += PIECE) {
     const int size = s_have - at < PIECE ? s_have - at : PIECE;
@@ -345,6 +451,8 @@ static void load(Window *window) {
   s_big = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_HACK_62));
   s_font = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_HACK_18));
   s_small = fonts_load_custom_font(resource_get_handle(RESOURCE_ID_HACK_14));
+  s_wide = graphics_text_layout_get_content_size("00000", s_big, GRect(0, 0, 400, 80), GTextOverflowModeFill, GTextAlignmentLeft).w / 5;
+  s_finished = screenful();
   s_face = layer_create(layer_get_bounds(root));
   layer_set_update_proc(s_face, draw);
   layer_add_child(root, s_face);
@@ -362,6 +470,7 @@ static void unload(Window *window) {
   battery_state_service_unsubscribe();
   tick_timer_service_unsubscribe();
   layer_destroy(s_face);
+  if (s_finished) gbitmap_destroy(s_finished);
   no_picture();
   fonts_unload_custom_font(s_big);
   fonts_unload_custom_font(s_font);

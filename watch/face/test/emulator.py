@@ -48,6 +48,11 @@ class Face(cli_watch.Watch):
         got = self.heard.get(timeout=10)
         while got == {cli_watch.ASK: 1}: got = self.heard.get(timeout=10)
         assert got == {WANT: at}, f'the watch said {got}, not {at}'
+    def drawn_whole(self, name):
+        """Only what changed is drawn again. It has to look exactly as if all of it were, which other colours and back bring about."""
+        usual = 12 | 12 << 6 | 63 << 12 | 12 << 18
+        parts = self.shot(name); self.send(COLOURS=15); self.send(COLOURS=usual); whole = self.shot('again')
+        assert parts.tobytes() == whole.tobytes(), f'{name} is different when all of it is drawn'
     def until(self, name, before, *boxes, seconds=12):
         """The watch takes its time to notice some things. Waits until exactly these parts are different from before."""
         end = time.time() + seconds
@@ -135,7 +140,11 @@ def chosen(shots, pbw):
         print(f'the picture took {time.time() - began:.0f} s here'); time.sleep(1); w.counted(6214); w.tell(QemuBattery(percent=70, charging=False)); there = w.shot('picture')
         assert there.getpixel((100, 3))[:3] == tuple((dots[3 * 200 + 100] >> s & 3) * 85 for s in (4, 2, 0)) and there.getpixel((20, 140))[:3] == tuple((dots[140 * 200 + 20] >> s & 3) * 85 for s in (4, 2, 0)), 'the picture is not in its place'
         w.install(pbw); time.sleep(1); w.counted(6214); w.tell(QemuBattery(percent=60, charging=False)); kept = w.shot('again'); assert part(kept, CLOCK) == part(there, CLOCK), 'the picture should be kept on the watch'
-        w.send(METERS=1, CELLS='zkbaio'); w.shot('picture-meters'); w.tell(QemuTimelinePeek(enabled=True), 1.5); w.shot('picture-timeline'); w.tell(QemuTimelinePeek(enabled=False), 1.5)
+        # Over the picture, with everything that can change by itself.
+        w.clock(NOW + 4 * 3600 + 53 * 60); w.counted(8345); w.send(WEATHER='-12,0,1,120,0'); w.drawn_whole('picture-parts')
+        w.send(HOURS=12); w.drawn_whole('picture-12-hours'); w.clock(NOW + 8 * 3600); w.drawn_whole('picture-two-digits'); w.clock(NOW + 15 * 3600 + 61); w.drawn_whole('picture-next-day')
+        w.send(HOURS=24); w.send(WEATHER=WEATHER); w.send(CELLS='---kbw'); w.drawn_whole('picture-three'); w.send(CELLS='zkb-t-'); w.counted(99999); w.drawn_whole('picture-empty')
+        w.clock(NOW + 4 * 3600); w.counted(6214); w.send(WEATHER=WEATHER); w.send(METERS=1, CELLS='zkbaio'); w.shot('picture-meters'); w.tell(QemuTimelinePeek(enabled=True), 1.5); w.shot('picture-timeline'); w.clock(NOW + 4 * 3600 + 61); w.tell(QemuTimelinePeek(enabled=False), 1.5); w.drawn_whole('picture-uncovered'); w.clock(NOW + 4 * 3600)
         w.send(METERS=0, CELLS='tqupsm'); w.send(PICTURE=0); w.counted(6214); w.tell(QemuBattery(percent=50, charging=False)); w.until('again', whole)
     finally: w.stop()
 
